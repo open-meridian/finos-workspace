@@ -19,6 +19,7 @@ The reads are the reporting role's that exist today (SDK 0.37.1):
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from dataclasses import dataclass, field
@@ -233,26 +234,30 @@ class Lake(reporting.Role):
             tries = [("isin", asked.upper())]
         else:
             tries = [("ticker", asked.upper())]
-        found: list[Found] = []
-        for scheme, value in tries:
-            instrument = value if scheme == "id" else await self.instrument_of(scheme, value)
-            if not instrument:
-                continue
-            record = await self.resolve_instrument(instrument_id=instrument)
-            if not record.found:
-                continue
-            held = record.instrument
-            found.append(
-                Found(
-                    asked=value,
-                    instrument_id=held.instrument_id,
-                    description=held.description,
-                    asset_class=_asset_class(held.asset_class),
-                    currency=held.currency,
-                    identifiers=[f"{each.scheme}:{each.value}" for each in held.identifiers],
-                )
-            )
+        # Each try reads the master twice, one read after the other (the
+        # identifier, then its record); a pair's two tries are read side by
+        # side, so a pair waits on two rounds of reads, as one code does.
+        held = await asyncio.gather(*(self._one(scheme, value) for scheme, value in tries))
+        found = [each for each in held if each is not None]
         return found
+
+    async def _one(self, scheme: str, value: str) -> Found | None:
+        """The master's record for one identifier, or None."""
+        instrument = value if scheme == "id" else await self.instrument_of(scheme, value)
+        if not instrument:
+            return None
+        record = await self.resolve_instrument(instrument_id=instrument)
+        if not record.found:
+            return None
+        held = record.instrument
+        return Found(
+            asked=value,
+            instrument_id=held.instrument_id,
+            description=held.description,
+            asset_class=_asset_class(held.asset_class),
+            currency=held.currency,
+            identifiers=[f"{each.scheme}:{each.value}" for each in held.identifiers],
+        )
 
 
 def now_ns() -> int:

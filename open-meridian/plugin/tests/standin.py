@@ -5,6 +5,7 @@ The SDK's recorder, which the plugin's role class is bound to."""
 
 from __future__ import annotations
 
+import asyncio
 from decimal import Decimal
 from typing import Any, cast
 
@@ -16,6 +17,13 @@ DATASET = "ecb:ecb_fx"
 DAY_NS = 1_763_596_800_000_000_000  # 2025-11-20T00:00:00Z
 CASH = {"EUR": "INS-EUR", "USD": "INS-USD", "GBP": "INS-GBP", "JPY": "INS-JPY"}
 RATES = {"USD": "1.1225", "GBP": "0.8712", "JPY": "171.43"}
+
+#: One equity the master holds, by each of the schemes the lookup reads.
+EQUITY = "INS-ACME"
+EQUITY_IDS = {"figi": "BBG000ACME01", "isin": "US0000ACME07", "ticker": "ACME"}
+
+#: The master's reads, which a stand-in told to can make wait.
+MASTER = {"ResolveIdentifier", "ResolveInstrument"}
 
 
 def wire(text: str) -> ops.Decimal:
@@ -34,7 +42,11 @@ class Sidecar(Recorder):
     grants = meridian.Grants()
 
     def __init__(
-        self, entitled: bool = True, alive_ns: int = DAY_NS, listed: bool = True
+        self,
+        entitled: bool = True,
+        alive_ns: int = DAY_NS,
+        listed: bool = True,
+        master_delay: float = 0.0,
     ) -> None:
         super().__init__("workspace")
         self.entitled = entitled
@@ -43,6 +55,9 @@ class Sidecar(Recorder):
         #: entitlement withdrawn, it names none.
         self.listed = listed
         self.alive_ns = alive_ns
+        #: How long each master read takes here, in seconds: a deployment's
+        #: master answers over the network, never at once.
+        self.master_delay = master_delay
         self.read: list[str] = []
 
     def _operations(self) -> Any:
@@ -50,6 +65,8 @@ class Sidecar(Recorder):
 
     async def _operate(self, method: Any, params: Any) -> Any:
         self.read.append(cast(str, method))
+        if self.master_delay and method in MASTER:
+            await asyncio.sleep(self.master_delay)
         if method == "ListDatasets":
             if not self.listed:
                 return ops.ListDatasetsResult()
@@ -67,8 +84,21 @@ class Sidecar(Recorder):
             code = params.identifiers[0].value
             if params.identifiers[0].scheme == "iso4217" and code in CASH:
                 return ops.ResolveIdentifierResult(found=True, instrument_id=CASH[code])
+            if EQUITY_IDS.get(params.identifiers[0].scheme) == code:
+                return ops.ResolveIdentifierResult(found=True, instrument_id=EQUITY)
             return ops.ResolveIdentifierResult(found=False)
         if method == "ResolveInstrument":
+            if params.instrument_id == EQUITY:
+                return ops.ResolveInstrumentResult(
+                    found=True,
+                    instrument=ops.InstrumentRecord(
+                        instrument_id=EQUITY,
+                        identifiers=[ops.Identifier(scheme=k, value=v) for k, v in EQUITY_IDS.items()],
+                        asset_class=ops.ASSET_CLASS_EQUITY,
+                        currency="USD",
+                        description="Acme common stock",
+                    ),
+                )
             codes = {v: k for k, v in CASH.items()}
             code = codes.get(params.instrument_id)
             if code is None:
