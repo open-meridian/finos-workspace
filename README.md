@@ -37,11 +37,12 @@ deployment's master by an identifier such as `EUR/USD`.
    meridian plugin upload --dir <plugin-ecb checkout>
    meridian plugin upload --dir open-meridian/plugin
    meridian plugin launch ecb <version> --instance ecb
-   meridian plugin launch workspace 0.2.0 --instance workspace
+   meridian plugin launch workspace 0.3.0 --instance workspace
    ```
 
 3. As a deployment admin, on **Data sources**: license `ecb:ecb_fx` and entitle `workspace` to it.
-4. Give yourself View or Open on `workspace`, then open it from the dashboard's home page and choose
+4. Give yourself View or Open on `workspace`'s roles: `reporting` for the deployment's own view (the Open Meridian
+   group), `signal` for each source's group, or both. Then open it from the dashboard's home page and choose
    **FX reference rates** on its Apps page.
 
 The workspace works at widths from 375 px.

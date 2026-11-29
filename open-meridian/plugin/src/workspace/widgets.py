@@ -7,6 +7,16 @@ leaves the process. The connection's address names no host that resolves
 (`.invalid`), so a browser that tried to call it directly would reach
 nothing; the Content-Security-Policy refuses it first.
 
+The widgets come in groups, each served by one of the plugin's two roles to
+whoever holds a level on it:
+
+- `signal`: one group for each data plugin with a dataset the lake lists for
+  this plugin, named by its vendor. There each market-data widget reads one
+  dataset, by name, and says which; none blends datasets.
+- `reporting`: the Open Meridian group, the deployment's own view. The
+  latest reference rates, read at the deployment's source priority and
+  naming no source, and the instrument lookup in the master.
+
 The widgets are Workspace's built-in `html` type, drawn here with no script
 (ALLOW_HTML_JS_EXECUTION is off), each also answering its rows (`raw=true`)
 so the rows button shows what the view shows. Field names describe
@@ -18,21 +28,34 @@ from __future__ import annotations
 import html
 import json
 import math
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
 
-from .lake import Lake, Refused, now_ns
+import meridian
+from meridian.v1 import sidecar_pb2
+from urllib.parse import parse_qs, quote, unquote, urlsplit
+
+from .lake import Lake, Rate, Refused, Source, now_ns
 
 #: The connection, as Workspace lists it.
 SOURCE_ID = "open-meridian-lake"
 SOURCE_NAME = "Open Meridian lake"
 SOURCE_URL = "http://lake.meridian.invalid"
 
+#: The group of the deployment's own view: the mastered reads.
 CATEGORY = "Open Meridian"
+
+#: The role each group of widgets is served by.
+MASTERED = "reporting"
+BY_SOURCE = "signal"
+
+#: The levels a widget is served under: Open and View.
+SERVED = frozenset({sidecar_pb2.ACCESS_LEVEL_WRITE, sidecar_pb2.ACCESS_LEVEL_READ})
+
 LOOKUP_PARAM = {
     "paramName": "query",
     "type": "text",
@@ -41,55 +64,118 @@ LOOKUP_PARAM = {
     "value": "EUR/USD",
 }
 
-WIDGETS: dict[str, dict[str, Any]] = {
-    "fx_rates_table": {
-        "name": "Latest FX reference rates",
-        "description": "The latest reference rate of the euro in each currency the lake holds, with its business date, its time and the dataset it came from",
-        "category": CATEGORY,
-        "subCategory": "FX",
-        "type": "html",
-        "endpoint": "fx_rates_table",
-        "gridData": {"w": 20, "h": 14},
-        "source": "The deployment's lake",
-        "raw": True,
-    },
-    "fx_rates_chart": {
-        "name": "FX reference rates, chart",
-        "description": "The latest reference rates of the euro as bars, each against the currency it is quoted in, with the business date and the dataset",
-        "category": CATEGORY,
-        "subCategory": "FX",
-        "type": "html",
-        "endpoint": "fx_rates_chart",
-        "gridData": {"w": 20, "h": 14},
-        "source": "The deployment's lake",
-        "raw": True,
-    },
-    "dataset_ages": {
-        "name": "Dataset ages",
-        "description": "Each dataset this workspace may read: whether it is entitled, when its source was last heard and how long ago",
-        "category": CATEGORY,
-        "subCategory": "Data",
-        "type": "html",
-        "endpoint": "dataset_ages",
-        "gridData": {"w": 20, "h": 10},
-        "source": "The deployment's lake",
-        "raw": True,
-    },
-    "instrument_lookup": {
-        "name": "Instrument lookup",
-        "description": "The deployment's master records for an identifier: an ISO 4217 code or a pair, a FIGI, an ISIN, a ticker or an instrument's ID",
-        "category": CATEGORY,
-        "subCategory": "Master",
-        "type": "html",
-        "endpoint": "instrument_lookup",
-        "gridData": {"w": 20, "h": 10},
-        "source": "The deployment's master",
-        "raw": True,
-        "params": [LOOKUP_PARAM],
-    },
+LOOKUP: dict[str, Any] = {
+    "name": "Instrument lookup",
+    "description": "The deployment's master records for an identifier: an ISO 4217 code or a pair, a FIGI, an ISIN, a ticker or an instrument's ID",
+    "category": CATEGORY,
+    "subCategory": "Master",
+    "type": "html",
+    "endpoint": "instrument_lookup",
+    "gridData": {"w": 20, "h": 10},
+    "source": "The deployment's master",
+    "raw": True,
+    "params": [LOOKUP_PARAM],
 }
 
-APPS = json.loads((Path(__file__).parent / "apps.json").read_text())
+#: The app the starter dashboard is built in: its name and its tab.
+APP = json.loads((Path(__file__).parent / "apps.json").read_text())[0]
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^0-9a-z]+", "_", text.lower()).strip("_")
+
+
+def _rates_widgets(group: str, dataset: str) -> dict[str, dict[str, Any]]:
+    """The rates table and chart reading one dataset by name, or, with none,
+    the two reading at the deployment's source priority."""
+    of = f" from {dataset}" if dataset else ", from the deployment's sources by their priority"
+    key = f"__{_slug(dataset)}" if dataset else ""
+    path = f"/{quote(dataset, safe='')}" if dataset else ""
+    named = f": {dataset}" if dataset else ""
+    return {
+        f"fx_rates_table{key}": {
+            "name": f"Latest FX reference rates{named}",
+            "description": f"The latest reference rate of the euro in each currency{of}, with its business date and its time",
+            "category": group,
+            "subCategory": "FX",
+            "type": "html",
+            "endpoint": f"fx_rates_table{path}",
+            "gridData": {"w": 20, "h": 14},
+            "source": dataset or "The deployment's sources, by priority",
+            "raw": True,
+        },
+        f"fx_rates_chart{key}": {
+            "name": f"FX reference rates, chart{named}",
+            "description": f"The latest reference rates of the euro{of} as bars, each against the currency it is quoted in, with the business date",
+            "category": group,
+            "subCategory": "FX",
+            "type": "html",
+            "endpoint": f"fx_rates_chart{path}",
+            "gridData": {"w": 20, "h": 14},
+            "source": dataset or "The deployment's sources, by priority",
+            "raw": True,
+        },
+    }
+
+
+def serves(caller: meridian.Caller, role: str) -> bool:
+    """Whether a widget of `role` is served to the caller: a level on that
+    role under Open or View."""
+    return caller.level_for(role) in SERVED
+
+
+def catalogue(sources: list[Source], by_source: bool = True, mastered: bool = True) -> dict[str, dict[str, Any]]:
+    """`widgets.json`: each source's group, in the sources' order, where the
+    caller holds a level on `signal`; then the Open Meridian group's, where
+    they hold one on `reporting`."""
+    out: dict[str, dict[str, Any]] = {}
+    for source in sources if by_source else []:
+        for each in source.priced:
+            out.update(_rates_widgets(source.name, each.dataset))
+        out[f"dataset_ages__{_slug(source.instance)}"] = {
+            "name": f"Dataset ages: {source.name}",
+            "description": f"Each dataset of {source.name}'s that this workspace may read: whether it is entitled, when its source was last heard and how long ago",
+            "category": source.name,
+            "subCategory": "Data",
+            "type": "html",
+            "endpoint": f"dataset_ages/{quote(source.instance, safe='')}",
+            "gridData": {"w": 20, "h": 10},
+            "source": source.name,
+            "raw": True,
+        }
+    if mastered:
+        out.update(_rates_widgets(CATEGORY, ""))
+        out["instrument_lookup"] = LOOKUP
+    return out
+
+
+def starter(widgets: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """`apps.json`: the starter dashboard, every widget of the catalogue on
+    its one tab, two to a row, in the catalogue's order."""
+    layout = []
+    x = y = height = 0
+    for key, widget in widgets.items():
+        w, h = widget["gridData"]["w"], widget["gridData"]["h"]
+        if x + w > 40:
+            x, y, height = 0, y + height, 0
+        layout.append({"i": key, "x": x, "y": y, "w": w, "h": h})
+        x, height = x + w, max(height, h)
+    tab = next(iter(APP["tabs"]))
+    return [{**APP, "tabs": {tab: {**APP["tabs"][tab], "layout": layout}}}]
+
+
+async def offered(lake: Lake, caller: meridian.Caller) -> dict[str, dict[str, Any]]:
+    """The catalogue served to the caller, for the sources the lake lists
+    now; with the lake not answering, no source's group."""
+    by_source = serves(caller, BY_SOURCE)
+    sources: list[Source] = []
+    if by_source:
+        try:
+            sources = await lake.sources.sources()
+        except Refused:
+            sources = []
+    return catalogue(sources, by_source, serves(caller, MASTERED))
+
 
 #: The kit, as the dashboard serves it on the plugin's own host: the widget's
 #: view is drawn in the person's theme with the kit's tokens.
@@ -124,19 +210,21 @@ def _table(columns: list[tuple[str, str]], rows: list[dict[str, Any]]) -> str:
     return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(lines)}</tbody></table>"
 
 
-def _refused(theme: str, why: str) -> str:
-    return _page(theme, f"<p class='refused' data-refused>Refused: {html.escape(why)}</p>")
+def _refused(theme: str, why: str, said: str = "Refused") -> str:
+    return _page(theme, f"<p class='refused' data-refused>{html.escape(said)}: {html.escape(why)}</p>")
 
 
 def _empty(theme: str, what: str) -> str:
     return _page(theme, f"<p class='muted' data-empty>{html.escape(what)}</p>")
 
 
-def _declined(query: dict[str, str], why: str) -> tuple[int, str, bytes]:
-    """A refusal: its words in the view, and as the rows' error."""
+def _declined(query: dict[str, str], why: Refused) -> tuple[int, str, bytes]:
+    """A refusal, or the lake not answering: its words in the view, in a
+    line, and as the rows' error."""
     if query.get("raw") == "true":
-        return 403, "application/json", json.dumps({"detail": f"Refused: {why}"}).encode()
-    return _html(_refused(query.get("theme", "dark"), why))
+        status = 403 if type(why) is Refused else 503
+        return status, "application/json", json.dumps({"detail": f"{why.said}: {why}"}).encode()
+    return _html(_refused(query.get("theme", "dark"), str(why), why.said))
 
 
 def _json(rows: Any) -> tuple[int, str, bytes]:
@@ -151,38 +239,53 @@ def _html(text: str) -> tuple[int, str, bytes]:
     return 200, "text/html; charset=utf-8", text.encode()
 
 
-async def fx_rates_table(lake: Lake, query: dict[str, str]) -> tuple[int, str, bytes]:
+async def _read_rates(lake: Lake, dataset: str) -> list[Rate]:
+    """One dataset's rates, by name; with none named, the deployment's, at
+    its source priority."""
+    if dataset:
+        return await lake.sources.rates_of(dataset)
+    return await lake.rates()
+
+
+def _from(dataset: str) -> str:
+    if not dataset:
+        return "<p class='muted' data-source>The deployment's sources, by priority</p>"
+    return f"<p class='muted' data-source>From {html.escape(dataset)}</p>"
+
+
+async def fx_rates_table(lake: Lake, query: dict[str, str], dataset: str = "") -> tuple[int, str, bytes]:
     theme = query.get("theme", "dark")
     try:
-        rates = await lake.rates()
+        rates = await _read_rates(lake, dataset)
     except Refused as why:
-        return _declined(query, str(why))
+        return _declined(query, why)
     rows = [asdict(rate) for rate in rates]
     if query.get("raw") == "true":
         return _json(rows)
     if not rows:
-        return _html(_empty(theme, "The lake holds no reference rate yet."))
+        return _html(_empty(theme, f"{dataset or 'The lake'} holds no reference rate yet."))
     columns = [
         ("pair", "Pair"),
         ("rate", "Rate"),
         ("business_date", "Business date"),
         ("valid_from", "Time"),
-        ("dataset", "Source"),
     ]
-    return _html(_page(theme, _table(columns, rows)))
+    if dataset:
+        columns.append(("dataset", "Source"))
+    return _html(_page(theme, _from(dataset) + _table(columns, rows)))
 
 
-async def fx_rates_chart(lake: Lake, query: dict[str, str]) -> tuple[int, str, bytes]:
+async def fx_rates_chart(lake: Lake, query: dict[str, str], dataset: str = "") -> tuple[int, str, bytes]:
     theme = query.get("theme", "dark")
     try:
-        rates = await lake.rates()
+        rates = await _read_rates(lake, dataset)
     except Refused as why:
-        return _declined(query, str(why))
+        return _declined(query, why)
     rows = [asdict(rate) for rate in rates]
     if query.get("raw") == "true":
         return _json(rows)
     if not rows:
-        return _html(_empty(theme, "The lake holds no reference rate yet."))
+        return _html(_empty(theme, f"{dataset or 'The lake'} holds no reference rate yet."))
     # One bar a currency, on a log scale: the rates run from under one to
     # thousands, so a linear axis would show one bar.
     width, row_height, label, gap = 420, 18, 70, 4
@@ -199,10 +302,10 @@ async def fx_rates_chart(lake: Lake, query: dict[str, str]) -> tuple[int, str, b
         )
     height = len(rates) * (row_height + gap)
     dates = sorted({rate.business_date for rate in rates})
-    sources = sorted({rate.dataset for rate in rates})
+    read_from = f"from {dataset}" if dataset else "the deployment's sources, by priority"
     caption = (
-        f"<p class='muted'>Business date {html.escape(', '.join(dates))} · "
-        f"{html.escape(', '.join(sources))} · log scale</p>"
+        f"<p class='muted' data-source>Business date {html.escape(', '.join(dates))} · "
+        f"{html.escape(read_from)} · log scale</p>"
     )
     svg = (
         f"<svg role='img' aria-label='Reference rates of the euro' viewBox='0 0 {width} {height}' "
@@ -211,12 +314,12 @@ async def fx_rates_chart(lake: Lake, query: dict[str, str]) -> tuple[int, str, b
     return _html(_page(theme, caption + svg))
 
 
-async def dataset_ages(lake: Lake, query: dict[str, str]) -> tuple[int, str, bytes]:
+async def dataset_ages(lake: Lake, query: dict[str, str], instance: str = "") -> tuple[int, str, bytes]:
     theme = query.get("theme", "dark")
     try:
-        ages = await lake.ages(now_ns())
+        ages = await lake.sources.ages(now_ns(), instance)
     except Refused as why:
-        return _declined(query, str(why))
+        return _declined(query, why)
     rows = [asdict(age) for age in ages]
     if query.get("raw") == "true":
         return _json(rows)
@@ -241,13 +344,13 @@ async def dataset_ages(lake: Lake, query: dict[str, str]) -> tuple[int, str, byt
     return _html(_page(theme, _table(columns, shown)))
 
 
-async def instrument_lookup(lake: Lake, query: dict[str, str]) -> tuple[int, str, bytes]:
+async def instrument_lookup(lake: Lake, query: dict[str, str], _: str = "") -> tuple[int, str, bytes]:
     theme = query.get("theme", "dark")
     asked = query.get("query", "")
     try:
         found = await lake.lookup(asked)
     except Refused as why:
-        return _declined(query, str(why))
+        return _declined(query, why)
     rows = [{**asdict(each), "identifiers": ", ".join(each.identifiers)} for each in found]
     if query.get("raw") == "true":
         return _json(rows)
@@ -264,7 +367,7 @@ async def instrument_lookup(lake: Lake, query: dict[str, str]) -> tuple[int, str
     return _html(_page(theme, _table(columns, rows)))
 
 
-Endpoint = Callable[[Lake, dict[str, str]], Awaitable[tuple[int, str, bytes]]]
+Endpoint = Callable[[Lake, dict[str, str], str], Awaitable[tuple[int, str, bytes]]]
 
 ENDPOINTS: dict[str, Endpoint] = {
     "fx_rates_table": fx_rates_table,
@@ -288,7 +391,15 @@ def source() -> dict[str, Any]:
     }
 
 
-async def request(lake: Lake, url: str) -> tuple[int, str, bytes]:
+def _role_of(name: str, which: str) -> str:
+    """The role a widget is served by: a source's widget (a dataset's rates,
+    a source's dataset ages) by signal, the deployment's own by reporting."""
+    if name == "dataset_ages" or (name.startswith("fx_rates_") and which):
+        return BY_SOURCE
+    return MASTERED
+
+
+async def request(lake: Lake, caller: meridian.Caller, url: str) -> tuple[int, str, bytes]:
     """A widget request to the connection, by the URL the front end built."""
     parts = urlsplit(url)
     if f"{parts.scheme}://{parts.netloc}" != SOURCE_URL:
@@ -296,10 +407,15 @@ async def request(lake: Lake, url: str) -> tuple[int, str, bytes]:
     path = parts.path.strip("/")
     query = {key: values[-1] for key, values in parse_qs(parts.query).items()}
     if path == "widgets.json":
-        return 200, "application/json", json.dumps(WIDGETS).encode()
+        return 200, "application/json", json.dumps(await offered(lake, caller)).encode()
     if path == "apps.json":
-        return 200, "application/json", json.dumps(APPS).encode()
-    endpoint = ENDPOINTS.get(path)
-    if endpoint is None:
+        return 200, "application/json", json.dumps(starter(await offered(lake, caller))).encode()
+    name, _, which = path.partition("/")
+    endpoint = ENDPOINTS.get(name)
+    if endpoint is None or "/" in which:
         return 404, "application/json", b'{"detail":"No such widget."}'
-    return await endpoint(lake, query)
+    role = _role_of(name, which)
+    if not serves(caller, role):
+        said = {"detail": f"This widget is served to whoever holds read or write on this plugin's {role} role."}
+        return 403, "application/json", json.dumps(said).encode()
+    return await endpoint(lake, query, unquote(which))

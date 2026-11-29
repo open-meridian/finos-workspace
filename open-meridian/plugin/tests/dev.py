@@ -31,7 +31,9 @@ from workspace.pages import pages, use  # noqa: E402
 def main() -> None:
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
     sidecar = Sidecar(entitled=os.environ.get("WORKSPACE_ENTITLED", "1") == "1")
-    use(sidecar.bind(Lake()))
+    lake = sidecar.bind(Lake())
+    sidecar.bind(lake.sources)
+    use(lake)
     pages.web = Path(os.environ["WORKSPACE_WEB"])
     api.SCHEMA = pages.web / "widgets-schema.json"
     pages.web = Path(os.environ["WORKSPACE_WEB"])

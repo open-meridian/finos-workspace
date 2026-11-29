@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "workspace"
-version = "0.2.0"
+version = "0.3.0"
 description = "FINOS Workspace's front end on an Open Meridian deployment, its widgets reading the lake"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11"
@@ -24,8 +24,9 @@ workspace = ["templates/*.html", "apps.json", "theme.css"]
 # What this plugin says about itself, which `meridian plugin upload` sends and
 # a deployment admin approves before it runs.
 [tool.meridian]
-# `reporting` alone in the first slice: it reads the lake and the master and
-# records nothing back.
-roles = ["reporting"]
+# `reporting` for the mastered reads (the instrument lookup, the reference
+# rates at the deployment's source priority) and `signal` for the reads by
+# source, each naming its dataset. Both only read: nothing is recorded back.
+roles = ["reporting", "signal"]
 interface = true
 declaration = "workspace.declaration:DECLARATION"

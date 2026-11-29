@@ -1,7 +1,7 @@
 [
   {
     "name": "FX reference rates",
-    "description": "The latest FX reference rates in the lake, as a table and a chart, the age of each dataset this workspace reads, and a lookup in the deployment's master",
+    "description": "The latest FX reference rates of each source, as a table and a chart, each read from one dataset it names, the age of each source's datasets, and a lookup in the deployment's master",
     "img": "",
     "img_dark": "",
     "img_light": "",
@@ -10,12 +10,7 @@
       "rates": {
         "id": "rates",
         "name": "Rates",
-        "layout": [
-          { "i": "fx_rates_table", "x": 0, "y": 0, "w": 20, "h": 14 },
-          { "i": "fx_rates_chart", "x": 20, "y": 0, "w": 20, "h": 14 },
-          { "i": "dataset_ages", "x": 0, "y": 14, "w": 20, "h": 10 },
-          { "i": "instrument_lookup", "x": 20, "y": 14, "w": 20, "h": 10 }
-        ]
+        "layout": []
       }
     },
     "groups": [],
