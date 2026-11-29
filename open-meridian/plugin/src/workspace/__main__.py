@@ -1,5 +1,6 @@
-"""Runs the plugin: its reporting role class on the sidecar it is launched
-beside, and its page. Everything it reads goes through that sidecar."""
+"""Runs the plugin: its two role classes (reporting, the mastered reads, and
+signal, the reads by source) on the sidecar it is launched beside, and its
+page. Everything it reads goes through that sidecar."""
 
 import logging
 
@@ -16,7 +17,7 @@ def main() -> None:
     )
     lake = Lake()
     use(lake)
-    meridian.run(declaration=DECLARATION, roles=[lake], pages=pages, port=PORT)
+    meridian.run(declaration=DECLARATION, roles=[lake, lake.sources], pages=pages, port=PORT)
 
 
 if __name__ == "__main__":

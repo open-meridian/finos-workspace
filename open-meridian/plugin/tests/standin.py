@@ -14,9 +14,17 @@ from meridian.plugin.v1 import operations_pb2 as ops
 from meridian.suites import Recorder
 
 DATASET = "ecb:ecb_fx"
+PRICE = "meridian.v1.Price"
+
+#: Each dataset a stand-in may list: its data plugin instance, its vendor,
+#: the data types it declares, and the euro's rates it holds.
+DATASETS = {
+    DATASET: ("ecb", "European Central Bank", [PRICE], {"USD": "1.1225", "GBP": "0.8712", "JPY": "171.43"}),
+    "oanda:daily": ("oanda", "OANDA", [PRICE], {"USD": "1.1231"}),
+    "fred:fred_public": ("fred", "Federal Reserve Bank of St. Louis", ["meridian.v1.Rate"], {}),
+}
 DAY_NS = 1_763_596_800_000_000_000  # 2025-11-20T00:00:00Z
 CASH = {"EUR": "INS-EUR", "USD": "INS-USD", "GBP": "INS-GBP", "JPY": "INS-JPY"}
-RATES = {"USD": "1.1225", "GBP": "0.8712", "JPY": "171.43"}
 
 #: One equity the master holds, by each of the schemes the lookup reads.
 EQUITY = "INS-ACME"
@@ -38,7 +46,7 @@ class _Named:
 
 
 class Sidecar(Recorder):
-    identity = meridian.Identity("workspace", roles=("reporting",))
+    identity = meridian.Identity("workspace", roles=("reporting", "signal"))
     grants = meridian.Grants()
 
     def __init__(
@@ -47,6 +55,8 @@ class Sidecar(Recorder):
         alive_ns: int = DAY_NS,
         listed: bool = True,
         master_delay: float = 0.0,
+        others: tuple[str, ...] = (),
+        lake: str = "",
     ) -> None:
         super().__init__("workspace")
         self.entitled = entitled
@@ -58,7 +68,14 @@ class Sidecar(Recorder):
         #: How long each master read takes here, in seconds: a deployment's
         #: master answers over the network, never at once.
         self.master_delay = master_delay
+        #: The datasets listed besides the ECB's, each entitled.
+        self.others = others
+        #: How the lake fails, where it does: "slow" never answers in time,
+        #: "refused" refuses every read.
+        self.lake = lake
         self.read: list[str] = []
+        #: The datasets each ListPrices named, by name; empty for none.
+        self.asked_sources: list[list[str]] = []
 
     def _operations(self) -> Any:
         return _Named()
@@ -67,18 +84,27 @@ class Sidecar(Recorder):
         self.read.append(cast(str, method))
         if self.master_delay and method in MASTER:
             await asyncio.sleep(self.master_delay)
+        if self.lake == "slow" and method in ("ListDatasets", "ListPrices"):
+            await asyncio.sleep(3600)
+        if self.lake == "refused" and method in ("ListDatasets", "ListPrices"):
+            raise meridian.CallFailed(method, "refused", "the lake is not taking reads")
         if method == "ListDatasets":
-            if not self.listed:
-                return ops.ListDatasetsResult()
+            listed = ([DATASET] if self.listed else []) + list(self.others)
             return ops.ListDatasetsResult(
                 datasets=[
                     ops.DatasetRef(
-                        dataset=DATASET,
-                        vendor="European Central Bank",
-                        liveness=[ops.DatasetLiveness(dataset=DATASET, alive_at_ns=self.alive_ns)],
+                        dataset=name,
+                        instance=DATASETS[name][0],
+                        vendor=DATASETS[name][1],
+                        declaration=ops.DatasetDeclaration(vendor=DATASETS[name][1], data_types=DATASETS[name][2]),
+                        liveness=[ops.DatasetLiveness(dataset=name, alive_at_ns=self.alive_ns)],
                     )
+                    for name in listed
                 ],
-                entitlements=[ops.DatasetEntitlement(dataset=DATASET, allowed=self.entitled)],
+                entitlements=[
+                    ops.DatasetEntitlement(dataset=name, allowed=self.entitled if name == DATASET else True)
+                    for name in listed
+                ],
             )
         if method == "ResolveIdentifier":
             code = params.identifiers[0].value
@@ -114,7 +140,10 @@ class Sidecar(Recorder):
                 ),
             )
         if method == "ListPrices":
-            if not self.entitled:
+            named = list(params.sources.named) if params.HasField("sources") else []
+            dataset = named[0] if named else DATASET
+            self.asked_sources.append(named)
+            if dataset == DATASET and not self.entitled:
                 return ops.ListPricesResult(
                     unanswered=[
                         ops.Unanswered(dataset=DATASET, reason=ops.UNANSWERED_REASON_NOT_ENTITLED)
@@ -125,7 +154,7 @@ class Sidecar(Recorder):
                     ops.Price(
                         meta=ops.ObservationMeta(
                             subjects=[ops.SubjectRef(entity_id=CASH["EUR"])],
-                            source=ops.Source(dataset=DATASET),
+                            source=ops.Source(dataset=dataset),
                             valid_from_ns=DAY_NS + 15 * 3600 * 1_000_000_000,
                             recorded_at_ns=DAY_NS + 16 * 3600 * 1_000_000_000,
                             business_date="2025-11-20",
@@ -133,7 +162,7 @@ class Sidecar(Recorder):
                         kind=ops.PRICE_KIND_CLOSE,
                         price=ops.Money(amount=wire(rate), instrument_id=CASH[code]),
                     )
-                    for code, rate in RATES.items()
+                    for code, rate in DATASETS[dataset][3].items()
                 ]
             )
         raise AssertionError(f"the workspace read {method}, which no stand-in here answers")

@@ -1,11 +1,13 @@
 """The workspace on a real deployment, in a headless browser.
 
 As the deployment admin (`pat`, first_run.py), at the dashboard's own pages:
-grants pat View on the workspace (a user group, an access group, a
-permission on all accounts); licenses `ecb:ecb_fx` and entitles the
+grants pat View on the workspace's two roles, reporting and signal (a user
+group, an access group a role, a permission each on all accounts); licenses `ecb:ecb_fx` and entitles the
 workspace to it. Then, as pat, through the dashboard:
 
-1. the starter dashboard shows the latest EUR/USD with its time;
+1. the starter dashboard shows the latest EUR/USD with its time, in the
+   ECB's group naming its dataset (signal) and in the Open Meridian group at
+   the deployment's source priority, naming none (reporting);
 2. the data-age widget is filled;
 3. the instrument lookup finds EUR/USD in the master;
 4. every request the workspace's frames make is to the plugin's own origin;
@@ -46,6 +48,8 @@ DASHBOARD = "http://meridian.localhost"
 INSTANCE = "workspace"
 PLUGIN = f"http://{INSTANCE}.plugins.meridian.localhost"
 DATASET = "ecb:ecb_fx"
+#: What the Open Meridian group's rates widgets say they read.
+PRIORITY = "The deployment's sources, by priority"
 RUN = Path(sys.argv[1])
 SHOTS = RUN / "shots"
 
@@ -172,21 +176,26 @@ def option(page: Page, select: str, name: str) -> str:
     return values[0]
 
 
+#: The workspace's roles, each granted at View by an access group of its own.
+ROLES = {"reporting": "Workspace view", "signal": "Workspace sources view"}
+
+
 def grant_view(page: Page) -> None:
     form = token(page, "/admin")
     post(page, "/admin/user-groups", {"form_token": form, "name": "Workspace readers", "login": "local|pat"},
          "a user group of pat")
-    access(page)
-    post(page, "/admin/permissions", {
-        "form_token": form,
-        "user_group_id": option(page, "user_group_id", "Workspace readers"),
-        "account_group_id": "all-accounts",
-        "access_group_id": option(page, "access_group_id", "Workspace view"),
-    }, "the permission")
+    for role, name in ROLES.items():
+        access(page, role, name)
+        post(page, "/admin/permissions", {
+            "form_token": form,
+            "user_group_id": option(page, "user_group_id", "Workspace readers"),
+            "account_group_id": "all-accounts",
+            "access_group_id": option(page, "access_group_id", name),
+        }, f"the permission, View on the workspace's {role}")
 
 
-def access(page: Page) -> None:
-    """The access group naming the workspace. While the deployment answers
+def access(page: Page, role: str, name: str) -> None:
+    """The access group naming the workspace's `role`. While the deployment answers
     that it does not know the workspace yet (`NOT_REPORTED`), the form is
     posted again, a refused one having changed nothing, until the deployment
     has heard from it, at most `FIRST_REPORT` seconds. Any other refusal
@@ -195,14 +204,14 @@ def access(page: Page) -> None:
     def sent():
         form = token(page, "/admin")
         answer = send(page, "/admin/access-groups",
-                      {"form_token": form, "name": "Workspace view", "entries": f"{INSTANCE} reporting read"})
+                      {"form_token": form, "name": name, "entries": f"{INSTANCE} {role} read"})
         if answer.status == 400 and NOT_REPORTED in words(answer.text(), 4000):
-            say(f"Workspace view not defined yet: {NOT_REPORTED}")
+            say(f"{name} not defined yet: {NOT_REPORTED}")
             return None
         return answer
 
     answer = until(f"the deployment hearing from {INSTANCE}", FIRST_REPORT, sent, every=2)
-    taken(page, "/admin/access-groups", answer, "an access group, View on the workspace")
+    taken(page, "/admin/access-groups", answer, f"an access group, View on the workspace's {role}")
 
 
 def license_and_entitle(page: Page) -> None:
@@ -281,10 +290,10 @@ def widget_text(page: Page, marker: str) -> str:
 
 
 def rates_row(page: Page) -> str:
-    """The table's EUR/USD row; the chart names the business date too, and
-    has no row."""
+    """The ECB's rates table's EUR/USD row, naming its dataset; the chart
+    names the business date too, and has no row."""
     for text in widget_texts(page, "Business date"):
-        match = re.search(r"EUR/USD\s+([0-9.]+)\s+(\d{4}-\d\d-\d\d)\s+(\S+Z)\s+(\S+)", text)
+        match = re.search(r"EUR/USD\s+([0-9.]+)\s+(\d{4}-\d\d-\d\d)\s+(\S+Z)\s+(" + DATASET + ")", text)
         if match:
             return match.group(0)
     return ""
@@ -327,6 +336,11 @@ def checks(browser, page: Page) -> None:
         return row
 
     say(f"the rates widget: {until('EUR/USD with its time', 900, eur_usd, every=15)}")
+    mastered = until("the Open Meridian group's EUR/USD", 120, lambda: next(
+        (t for t in widget_texts(page, PRIORITY) if re.search(r"EUR/USD\s+[0-9.]+", t)), ""))
+    if DATASET in mastered:
+        raise SystemExit(f"e2e: the deployment's own rates named a source: {' '.join(mastered.split())[:200]}")
+    say(f"the Open Meridian group's rates: {' '.join(mastered.split())[:200]}")
     # 2. The data age.
     ages = until("the data-age widget filled", 120, lambda: DATASET in widget_text(page, "Last heard")
                  and widget_text(page, "Last heard"))

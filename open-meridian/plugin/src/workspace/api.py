@@ -172,7 +172,7 @@ async def _sources(lake: Lake, caller: meridian.Caller, path: str, body: Any) ->
 async def _source_request(lake: Lake, caller: meridian.Caller, path: str, body: Any) -> Answer:
     if not isinstance(body, dict) or not isinstance(body.get("url"), str):
         return _json({"detail": "A widget request names its url."}, 422)
-    status, content_type, data = await widgets.request(lake, body["url"])
+    status, content_type, data = await widgets.request(lake, caller, body["url"])
     return Answer(status, content_type, data)
 
 

@@ -10,10 +10,17 @@ Two tabs are declared, as every page is:
 - **Datasets** (`/datasets`), under Manage: the reporting role's common page,
   each dataset the plugin reads and whether it is entitled to it.
 
+The plugin holds two roles, and each page, route and setting names the roles
+it serves: the Workspace page both; the Datasets page both, each role's
+first use being the datasets it reads.
+
 Each read the Workspace page shows is also a read tool on the deployment's
-MCP surface, under the same levels (Open and View): `read_fx_rates` (the
-rates table and chart), `read_dataset_ages` (the dataset ages) and
-`read_instrument` (the instrument lookup). Each reads what its widget reads,
+MCP surface, under the same levels (Open and View) and the same role:
+`read_fx_rates` (the Open Meridian group's rates table and chart, at the
+deployment's source priority) and `read_instrument` (the instrument lookup)
+for `reporting`; `read_source_fx_rates` (one source's rates table and chart,
+each row naming its dataset) and `read_dataset_ages` (one source's dataset
+ages, or every source's) for `signal`. Each reads what its widget reads,
 through the same role class, and is refused as its widget is.
 
 Who is asking is the `Meridian-Caller` header the sidecar forwarded, every
@@ -40,7 +47,7 @@ from meridian.roles import reporting
 from meridian.v1 import sidecar_pb2
 
 from . import api
-from .lake import Age, Found, Lake, Rate, Refused, now_ns
+from .lake import Age, Found, Lake, Rate, Refused, Unanswered, now_ns
 
 log = logging.getLogger("workspace")
 
@@ -212,7 +219,7 @@ def use(lake: Lake) -> None:
     pages.lake = lake
 
 
-@pages.page("/", TITLE, levels=["write", "read"])
+@pages.page("/", TITLE, levels=["write", "read"], roles=["reporting", "signal"])
 async def workspace(request: meridian.Request) -> meridian.Response:
     """FINOS Workspace's front end: dashboards of widgets reading the lake,
     whose home is `/app` (its own `/` sends a visitor to its sign-in)."""
@@ -225,6 +232,7 @@ async def workspace(request: meridian.Request) -> meridian.Response:
     "/datasets",
     "Datasets",
     levels="admin",
+    roles=["reporting", "signal"],
     answers=reporting.DatasetsRead,
     name="read_datasets",
 )
@@ -262,6 +270,31 @@ class RatesRead:
 
 
 @dataclass(frozen=True)
+class RatesAsked:
+    """Which dataset's rates, as one source's rates widgets read them."""
+
+    dataset: str = field(
+        metadata={
+            "description": "The dataset to read the rates from, by name (ecb:ecb_fx)",
+            "max_length": 128,
+        },
+    )
+
+
+@dataclass(frozen=True)
+class AgesAsked:
+    """Which source's datasets, as its dataset ages widget shows them."""
+
+    source: str = field(
+        default="",
+        metadata={
+            "description": "The data plugin instance whose datasets to list (ecb); empty for every one",
+            "max_length": 128,
+        },
+    )
+
+
+@dataclass(frozen=True)
 class AgesRead:
     """Each dataset this plugin may read, as the dataset ages widget shows it."""
 
@@ -292,36 +325,84 @@ def _rows(records: list) -> list[dict]:
     return [{key: ("" if value is None else value) for key, value in asdict(each).items()} for each in records]
 
 
-@pages.route(f"{TOOLS}/fx-rates", levels=READ_LEVELS, answers=RatesRead, name="read_fx_rates")
+def _refuse(why: Refused) -> None:
+    pages.refuse(str(why), reason="unavailable" if isinstance(why, Unanswered) else "declined")
+
+
+RATE_COLUMNS = [
+    ("pair", "Pair"),
+    ("rate", "Rate"),
+    ("business_date", "Business date"),
+    ("valid_from", "Time"),
+]
+
+
+@pages.route(
+    f"{TOOLS}/fx-rates",
+    levels=READ_LEVELS,
+    roles=["reporting"],
+    answers=RatesRead,
+    name="read_fx_rates",
+)
 async def read_fx_rates(request: meridian.Request) -> meridian.Response:
-    """The latest reference rate of the euro in each currency the lake holds,
-    with its business date, its time and the dataset it came from: what the
-    Workspace page's rates table and chart show."""
+    """The latest reference rate of the euro in each currency, with its
+    business date and its time, from the deployment's default sources by
+    their priority: what the Open Meridian group's rates table and chart on
+    the Workspace page show."""
     try:
         rates = await pages.lake.rates()
     except Refused as why:
-        pages.refuse(str(why), reason="declined")
-    columns = [
-        ("pair", "Pair"),
-        ("rate", "Rate"),
-        ("business_date", "Business date"),
-        ("valid_from", "Time"),
-        ("dataset", "Source"),
-    ]
+        _refuse(why)
     return pages.answer(
         "read.html", RatesRead(rates=rates), heading="Latest FX reference rates",
-        columns=columns, rows=_rows(rates), empty="The lake holds no reference rate yet.",
+        columns=RATE_COLUMNS, rows=_rows(rates), empty="The lake holds no reference rate yet.",
     )
 
 
-@pages.route(f"{TOOLS}/dataset-ages", levels=READ_LEVELS, answers=AgesRead, name="read_dataset_ages")
+@pages.route(
+    f"{TOOLS}/source-fx-rates",
+    levels=READ_LEVELS,
+    roles=["signal"],
+    params=RatesAsked,
+    answers=RatesRead,
+    name="read_source_fx_rates",
+)
+async def read_source_fx_rates(request: meridian.Request) -> meridian.Response:
+    """The latest reference rate of the euro in each currency one dataset
+    holds one for, read from it by name, each row naming it: what that
+    source's rates table and chart on the Workspace page show."""
+    dataset = request.params.dataset if request.params is not None else ""
+    try:
+        rates = await pages.lake.sources.rates_of(dataset)
+    except Refused as why:
+        _refuse(why)
+    return pages.answer(
+        "read.html", RatesRead(rates=rates), heading=f"Latest FX reference rates: {dataset}",
+        columns=[*RATE_COLUMNS, ("dataset", "Source")], rows=_rows(rates),
+        empty=f"{dataset} holds no reference rate yet.",
+    )
+
+
+@pages.route(
+    f"{TOOLS}/dataset-ages",
+    levels=READ_LEVELS,
+    roles=["signal"],
+    params=AgesAsked,
+    answers=AgesRead,
+    name="read_dataset_ages",
+)
 async def read_dataset_ages(request: meridian.Request) -> meridian.Response:
-    """Each dataset this plugin may read: whether it is entitled, when its
-    source was last heard and how long ago, as the Workspace page's dataset
-    ages widget shows it."""
-    ages = await pages.lake.ages(now_ns())
+    """Each dataset this plugin may read, of one source or of each: whether
+    it is entitled, when its source was last heard and how long ago, as each
+    source's dataset ages widget on the Workspace page shows it."""
+    source = request.params.source if request.params is not None else ""
+    try:
+        ages = await pages.lake.sources.ages(now_ns(), source)
+    except Refused as why:
+        _refuse(why)
     columns = [
         ("dataset", "Dataset"),
+        ("instance", "Source"),
         ("vendor", "Vendor"),
         ("entitled", "Entitled"),
         ("alive_at", "Last heard"),
@@ -336,6 +417,7 @@ async def read_dataset_ages(request: meridian.Request) -> meridian.Response:
 @pages.route(
     f"{TOOLS}/instrument",
     levels=READ_LEVELS,
+    roles=["reporting"],
     params=LookupAsked,
     answers=LookupRead,
     name="read_instrument",
@@ -347,7 +429,7 @@ async def read_instrument(request: meridian.Request) -> meridian.Response:
     try:
         found = await pages.lake.lookup(asked)
     except Refused as why:
-        pages.refuse(str(why), reason="declined")
+        _refuse(why)
     columns = [
         ("asked", "Asked"),
         ("instrument_id", "Instrument"),
