@@ -289,6 +289,15 @@ def widget_text(page: Page, marker: str) -> str:
     return next(iter(widget_texts(page, marker)), "")
 
 
+def scroll_dashboard(page: Page) -> None:
+    """The dashboard scrolled down, as a person scrolls it with the wheel:
+    the pointer over the middle of the page, then a turn of the wheel."""
+    size = page.viewport_size or {"width": 1280, "height": 900}
+    page.mouse.move(size["width"] / 2, size["height"] / 2)
+    page.mouse.wheel(0, 1200)
+    page.wait_for_timeout(1000)
+
+
 def rates_row(page: Page) -> str:
     """The ECB's rates table's EUR/USD row, naming its dataset; the chart
     names the business date too, and has no row."""
@@ -345,9 +354,14 @@ def checks(browser, page: Page) -> None:
     ages = until("the data-age widget filled", 120, lambda: DATASET in widget_text(page, "Last heard")
                  and widget_text(page, "Last heard"))
     say(f"the data-age widget: {' '.join(ages.split())[:200]}")
-    # 3. The lookup.
-    lookup = until("the lookup's EUR/USD", 120, lambda: (t := widget_text(page, "Identifiers"))
-                   and "iso4217:EUR" in t and "iso4217:USD" in t and t)
+    # 3. The lookup. The dashboard draws only the widgets in view, and the
+    # lookup is last of the starter's, so the dashboard is scrolled to it.
+    def found():
+        scroll_dashboard(page)
+        t = widget_text(page, "Identifiers")
+        return "iso4217:EUR" in t and "iso4217:USD" in t and t
+
+    lookup = until("the lookup's EUR/USD", 120, found)
     say(f"the lookup: {' '.join(lookup.split())[:200]}")
 
     # 4. No route out.
