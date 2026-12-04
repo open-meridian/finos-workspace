@@ -9,6 +9,7 @@ each part of what we add comes from, and every upstream file we change.
 | Path | What | From |
 |---|---|---|
 | `open-meridian/plugin/` | The plugin: the wrapper that serves Workspace's front end, answers the part of its `/app` API the front end calls, and answers its widgets from the lake through the plugin's sidecar | Written here, on the Open Meridian SDK (`open-meridian==0.37.1`, Apache-2.0) |
+| `open-meridian/RELEASING.md` | How a version of the plugin is released, its setup page in meridian-docs updated with it | Written here |
 | `open-meridian/plugin/src/workspace/apps.json` | The starter dashboard | Written here, in the format of upstream's `docs/reference/schemas/apps-json.mdx` |
 | `open-meridian/plugin/src/workspace/theme.css` | Workspace's accent, status and type mapped onto Open Meridian's UI kit tokens | Written here; the kit is served by the deployment's dashboard |
 | `open-meridian/ci/first_run.py` | First run for the CI deployment, with no platform | open-meridian/opencode@08c9ffe1e349737dbd85ce8d07f231a737ebf0d1 `open-meridian/ci/first_run.py` (written by Open Meridian), with a second person added |
