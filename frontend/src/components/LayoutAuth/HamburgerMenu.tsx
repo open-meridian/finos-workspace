@@ -1,6 +1,5 @@
 import { memo } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { saveDashboards } from "~/api/dashboard.api";
 import Icon from "~/components/Icon";
 import type { IconId } from "~/components/Icon.types";
 import { docsUrl } from "~/lib/docsUrl";
@@ -120,16 +119,6 @@ function MenuLinks() {
         toggleShortcutSidebar();
         toggleHamburgerMenu();
       },
-    },
-    {
-      id: "logout",
-      onClick: () => {
-        toggleHamburgerMenu();
-        saveDashboards({ logout: true });
-      },
-      label: "Log out",
-      icon: "log-in-02" as const,
-      href: null,
     },
   ];
 

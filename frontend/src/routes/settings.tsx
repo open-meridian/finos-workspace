@@ -7,7 +7,6 @@ import { SettingsLayout } from "~/components/LayoutAuth/Skeleton/SettingsLayout"
 import AdvancedTab from "~/components/Settings/AdvancedTab";
 import GeneralTab from "~/components/Settings/GeneralTab";
 import LayoutTab from "~/components/Settings/LayoutTab";
-import SecurityTab from "~/components/Settings/SecurityTab";
 import WidgetTab from "~/components/Settings/WidgetTab";
 import { useIsFirstRender } from "~/hooks/useIsFirstRender";
 import { useShallowAppStore } from "~/lib/state/app";
@@ -51,7 +50,6 @@ const TABS = [
   { label: "Layout", id: "tab-layout" },
   { label: "Widget", id: "widget" },
   { label: "Advanced", id: "advanced" },
-  { label: "Security", id: "security" },
 ];
 
 export default function Settings() {
@@ -73,9 +71,6 @@ export default function Settings() {
       </TabsPrimitive.Content>
       <TabsPrimitive.Content value="advanced" className="px-6 text-xs only-sm:h-screen">
         <AdvancedTab />
-      </TabsPrimitive.Content>
-      <TabsPrimitive.Content value="security" className="px-6 text-xs only-sm:h-screen">
-        <SecurityTab />
       </TabsPrimitive.Content>
     </SettingsLayout>
   );
