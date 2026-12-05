@@ -46,7 +46,7 @@ import meridian
 from meridian.v1 import sidecar_pb2
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from .lake import Lake, Rate, Refused, Source, now_ns
+from .lake import HoldsNoRate, Lake, Rate, Refused, Source, now_ns
 
 #: The Open Meridian connection, as Workspace lists it: the deployment's
 #: own reads, and the reads across sources.
@@ -547,7 +547,8 @@ def compare(rates: list[Rate], vendors: dict[str, str] | None = None) -> list[Co
 
 async def read_comparison(lake: Lake) -> tuple[list[Compared], list[str]]:
     """The comparison of every dataset priced by a source the lake lists,
-    each read by name, and each dataset not read with why."""
+    each read by name, and each dataset not read with why. A dataset that
+    holds no rate of the euro is no source of the comparison: left out."""
     sources = await lake.sources.sources()
     rates: list[Rate] = []
     vendors: dict[str, str] = {}
@@ -559,6 +560,8 @@ async def read_comparison(lake: Lake) -> tuple[list[Compared], list[str]]:
             vendors[each.dataset] = source.name
             try:
                 rates += await lake.sources.rates_of(each.dataset)
+            except HoldsNoRate:
+                continue
             except Refused as why:
                 not_read.append(f"{each.dataset}: {why}")
     return compare(rates, vendors), not_read
