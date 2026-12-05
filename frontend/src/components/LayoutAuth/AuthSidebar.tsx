@@ -54,14 +54,17 @@ const TABS_LINKS: Record<string, TabLinkProps[]> = {
       icon: "grid-01",
     },
   ],
-  connections: [
-    {
-      id: "connections",
-      href: "/app/connections",
-      label: "Connections",
-      icon: "window-browser",
-    },
-  ],
+  connections:
+    import.meta.env.VITE_OPEN_MERIDIAN === "true"
+      ? []
+      : [
+          {
+            id: "connections",
+            href: "/app/connections",
+            label: "Connections",
+            icon: "window-browser",
+          },
+        ],
   library: [
     {
       id: "widgets",

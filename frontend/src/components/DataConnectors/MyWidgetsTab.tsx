@@ -46,6 +46,11 @@ import {
 } from "./NewComponents/types";
 import { type DcTabT, useDataConnectorContext } from "./Providers/DataConnectorContext";
 
+// Open Meridian's build (VITE_OPEN_MERIDIAN=true): data enters only through
+// the deployment's data plugins, so the library draws no connection address
+// and offers no control that adds, checks or removes a connection or a file.
+const OPEN_MERIDIAN = import.meta.env.VITE_OPEN_MERIDIAN === "true";
+
 export function MyWidgetsTab() {
   const [searchParams] = useSearchParams();
   const defaultExpandedBackendId = searchParams.get("backend");
@@ -272,6 +277,7 @@ export function MyWidgetsTab() {
           />
           <div className="flex gap-2 items-center flex-wrap">
             <TabPageToolbarActions>
+              {!OPEN_MERIDIAN && (
               <Tooltip
                 position="top"
                 message={
@@ -288,13 +294,15 @@ export function MyWidgetsTab() {
                   <Icon id="trash-04" className="size-3.5" />
                 </button>
               </Tooltip>
-              <TabPageToolbarDivider />
+              )}
+              {!OPEN_MERIDIAN && <TabPageToolbarDivider />}
               <AddToDashboardDropdownMenu
                 onAddToDashboard={handleAddToDashboard}
                 mainButton={true}
                 disabled={!selectionState}
               />
             </TabPageToolbarActions>
+            {!OPEN_MERIDIAN && (
             <Button
               size="sm"
               variant="primary"
@@ -307,6 +315,7 @@ export function MyWidgetsTab() {
             >
               Add Data
             </Button>
+            )}
           </div>
         </TabPageToolbar>
 
@@ -343,6 +352,7 @@ export function MyWidgetsTab() {
                   title="No widgets added"
                   description="You haven't added any widgets yet."
                   action={
+                    OPEN_MERIDIAN ? undefined : (
                     <Button
                       size="sm"
                       variant="primary"
@@ -356,6 +366,7 @@ export function MyWidgetsTab() {
                     >
                       Add Data
                     </Button>
+                    )
                   }
                 />
               )}
@@ -456,6 +467,27 @@ function SourceTypeSection<T extends POSSIBLE_SOURCES>({
     if (!filter && !isEmpty && userClosed) setUserClosed(false);
     if (filter && !isEmpty && !userClosed) setIsOpen(true);
   }, [isEmpty, filter, userClosed]);
+
+  // Open Meridian's build: the plain list of sources, under no heading.
+  if (OPEN_MERIDIAN) {
+    return (
+      <div className="mt-2.5 space-y-2.5">
+        {items.map((item, index) => (
+          <SourceItemSection
+            key={`${item.name}-${item.description || ""}-${item.id ?? item.uuid}-${index}`}
+            item={item}
+            type={type}
+            filter={filter}
+            defaultExpanded={
+              type === "backend" &&
+              (item.id === defaultExpandedBackendId ||
+                item.uuid === defaultExpandedBackendId)
+            }
+          />
+        ))}
+      </div>
+    );
+  }
 
   return (
     <LibrarySection
@@ -653,7 +685,7 @@ function SourceItemSection<T extends POSSIBLE_SOURCES>({
   const leftSectionMemo = useMemo(
     () => (
       <div className="flex items-center gap-2">
-        {hasChildren && (
+        {hasChildren && !OPEN_MERIDIAN && (
           <Checkbox
             disabled={hasChildrenEmpty}
             onClick={(e) => e.stopPropagation()}
@@ -734,7 +766,7 @@ function SourceItemSection<T extends POSSIBLE_SOURCES>({
         }}
         leftSection={leftSectionMemo}
         title={`${item.name}${hasChildren ? ` (${item.widgets?.length ?? 0})` : ""}`}
-        description={item.description ?? item.url}
+        description={item.description ?? (OPEN_MERIDIAN ? undefined : item.url)}
         rightSection={rightSectionMemo}
       >
         {finalIsOpen && hasChildren && (
@@ -769,7 +801,7 @@ const WidgetCard = memo(
       source,
       selectionId,
       shared = false,
-      description = item.url,
+      description = OPEN_MERIDIAN ? undefined : item.url,
       createdDate,
     } = item;
 

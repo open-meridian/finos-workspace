@@ -24,6 +24,9 @@ import AddPromptDialog from "./PromptLibrary/AddPromptDialog";
 import SearchDialog from "./Search/SearchDialog";
 import ShortcutDialog from "./ShortcutDialog";
 
+// Open Meridian's build: no dialog adds, edits or removes a connection.
+const OPEN_MERIDIAN = import.meta.env.VITE_OPEN_MERIDIAN === "true";
+
 export default function OuterComponents() {
   const {
     exportWidgetData,
@@ -51,11 +54,11 @@ export default function OuterComponents() {
   return (
     <>
       <AddCopilotDialog />
-      <AddConnectionModal />
+      {!OPEN_MERIDIAN && <AddConnectionModal />}
       <InvalidItemsDialog />
       <AddPromptDialog />
       <AddSkillDialog />
-      <ManageAppsDialog />
+      {!OPEN_MERIDIAN && <ManageAppsDialog />}
       <ManageAppDialog />
       <SaveAppDialog />
       <McpAuthPopup />

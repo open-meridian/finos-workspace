@@ -138,6 +138,16 @@ class Listed:
     entitled: bool
     #: Whether it records prices: it declares them, or declares no type.
     prices: bool
+    #: Who gathers it from its publishers, where it declares one (FRED).
+    aggregator: str = ""
+    #: The data types it declares.
+    types: tuple[str, ...] = ()
+
+    @property
+    def named(self) -> str:
+        """What its source is called: the aggregator it declares, where it
+        declares one, else its vendor."""
+        return self.aggregator or self.vendor
 
 
 @dataclass(frozen=True)
@@ -215,6 +225,8 @@ def _listed_of(read: ops.ListDatasetsResult) -> list[Listed]:
                 vendor=ref.vendor or ref.declaration.vendor,
                 entitled=allowed.get(ref.dataset, False),
                 prices=not types or PRICE in types,
+                aggregator=ref.aggregator or ref.declaration.aggregator,
+                types=tuple(types),
             )
         )
     return sorted(out, key=lambda each: each.dataset)
@@ -408,12 +420,13 @@ class Sources(signal_role.Role):
 
     async def sources(self) -> list[Source]:
         """Each data plugin with a dataset the lake lists for this plugin,
-        named by its vendor: one with none listed is not among them."""
+        named by its datasets' aggregator where one is declared, else by
+        their vendor: one with none listed is not among them."""
         listed = await self._within("the list of datasets", self.listed())
         by: dict[str, list[Listed]] = {}
         for each in listed:
             by.setdefault(each.instance, []).append(each)
-        named = {key: next((d.vendor for d in held if d.vendor), key) for key, held in by.items()}
+        named = {key: next((d.named for d in held if d.named), key) for key, held in by.items()}
         twice = {name for name in named.values() if list(named.values()).count(name) > 1}
         out = [
             Source(

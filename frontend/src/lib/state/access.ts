@@ -23,6 +23,9 @@ export type Usage = {
 };
 
 export function canAddConnections(access: UserAccess | null): boolean {
+  // Open Meridian's build: the deployment's data plugins decide the
+  // connections; no one adds one here.
+  if (import.meta.env.VITE_OPEN_MERIDIAN === "true") return false;
   return access?.user_type === "Admin" || access?.user_type === "Developer";
 }
 
