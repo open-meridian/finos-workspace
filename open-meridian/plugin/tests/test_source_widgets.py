@@ -35,9 +35,22 @@ def test_a_source_declaring_only_rates_lists_only_rate_widgets() -> None:
     assert set(shown["FRED"]) == RATE_WIDGETS
 
 
-def test_a_source_declaring_price_bar_quote_and_trade_lists_exactly_those_four() -> None:
+def test_a_source_declaring_price_bar_quote_and_trade_lists_exactly_those_four(monkeypatch) -> None:
+    # Where this plugin holds a standing want, quotes and recent trades are shown.
+    monkeypatch.setattr(source_widgets, "HOLDS_STANDING_WANTS", True)
     shown = kinds_by_source(Sidecar(others=("coinbase:live",)))
     assert shown["Coinbase"] == ["latest_prices", "price_history", "quotes", "recent_trades"]
+
+
+def test_no_source_s_app_holds_quotes_or_recent_trades_until_a_standing_want_is_held() -> None:
+    # A one-off read of a live or stream dataset finds no rows: it keeps them
+    # only while a standing want holds them.
+    shown = kinds_by_source(Sidecar(others=("coinbase:live", "kitchen:all")))
+    assert shown["Coinbase"] == ["latest_prices", "price_history"]
+    assert not {"quotes", "recent_trades"} & {kind for kinds in shown.values() for kind in kinds}
+    c, _ = client(Sidecar(others=("coinbase:live",)))
+    refused = widget(c, "quotes/coinbase%3Alive", "&instruments=EUR")
+    assert refused.status == 403 and "not in the Coinbase folder" in json.loads(refused.body)["detail"]
 
 
 def test_no_source_lists_more_than_four() -> None:
@@ -62,7 +75,8 @@ def test_an_empty_dataset_s_widget_answers_its_one_line_note_not_a_refusal() -> 
     assert raw.status == 200 and json.loads(raw.body) == []
 
 
-def test_each_widget_reads_its_one_dataset_by_name_and_says_which() -> None:
+def test_each_widget_reads_its_one_dataset_by_name_and_says_which(monkeypatch) -> None:
+    monkeypatch.setattr(source_widgets, "HOLDS_STANDING_WANTS", True)
     c, sidecar = client(Sidecar(others=("coinbase:live",)))
     described = catalogue(c)["quotes__coinbase_live"]
     assert "coinbase:live" in described["name"] and "coinbase:live" in described["description"]
@@ -98,9 +112,9 @@ def test_each_card_names_what_its_app_shows() -> None:
     source = Source(
         "coinbase",
         "Coinbase",
-        (Listed("coinbase:live", "coinbase", "Coinbase", True, True, types=("meridian.v1.Quote",)),),
+        (Listed("coinbase:live", "coinbase", "Coinbase", True, True, types=("meridian.v1.Price",)),),
     )
-    assert source_widgets.about(source).startswith("Coinbase's quotes")
+    assert source_widgets.about(source).startswith("Coinbase's latest prices and price history")
     assert "FX reference rates" not in source_widgets.about(source)
 
 

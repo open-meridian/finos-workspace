@@ -12,6 +12,9 @@ datasets declare, each reading one dataset of the source by name.
 | Outcome | Markets | `list_outcomes`, `list_prices` |
 | ListedSeries, Statistic | Option chain | `list_expirations`, `list_series` |
 
+Quotes and recent trades are left out while this plugin holds no standing
+want (`HOLDS_STANDING_WANTS`).
+
 No read lists the instruments a dataset holds (every one names its
 subjects), so each widget takes them as a parameter, in the lookup's
 grammar, with a default for the source where it has one. A dataset that
@@ -71,6 +74,13 @@ EVENTS = (MARKETS, HISTORY, QUOTES, TRADES, RATES, RATE_HISTORY)
 OPTIONS = (LATEST, HISTORY, CHAIN, TRADES, QUOTES, RATES, RATE_HISTORY)
 MOST = 4
 
+#: Whether this plugin holds a standing want. Quotes and recent trades read
+#: live and stream datasets, which keep rows only while a standing want holds
+#: them, so a widget's one-off read finds none: until this plugin can hold
+#: one, no source's app shows them. Their code stays, and returns with this.
+HOLDS_STANDING_WANTS = False
+WANTED = (QUOTES, TRADES)
+
 
 def declared(dataset: Listed) -> frozenset[str]:
     """The data types a dataset declares, by short name; one declaring none
@@ -89,7 +99,7 @@ def pick(source: Source) -> list[tuple[Kind, Listed]]:
     order = EVENTS if "Outcome" in types else OPTIONS if types & CHAIN.types else ORDER
     out: list[tuple[Kind, Listed]] = []
     for kind in order:
-        if not types & kind.types:
+        if not types & kind.types or (kind in WANTED and not HOLDS_STANDING_WANTS):
             continue
         first = [each for each in held if declared(each) & kind.types]
         if kind is HISTORY:
