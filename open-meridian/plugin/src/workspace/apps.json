@@ -1,7 +1,7 @@
 [
   {
     "name": "Open Meridian",
-    "description": "The latest FX reference rates at the deployment's source priority, as a table and a chart, the sources' rates of each pair compared, and a lookup in the deployment's master",
+    "description": "The latest FX reference rates at the deployment's source priority, as a table and a chart, the sources' rates of each pair compared, each dataset's age across sources, and a lookup in the deployment's master",
     "img": "",
     "img_dark": "",
     "img_light": "",

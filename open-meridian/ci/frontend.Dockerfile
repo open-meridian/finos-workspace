@@ -24,8 +24,12 @@ RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no
 COPY frontend/ ./
 RUN VITE_OPEN_MERIDIAN=true node node_modules/vite/bin/vite.js build --mode runtime && rm -f dist/config.js
 # What the build leaves out is not in the image: no chunk of those pages.
-RUN left=$(ls dist | grep -E '^(login|resetPassword|2fa|aiLibrary|LayoutAdmin)\.' || true); \
+RUN left=$(ls dist | grep -E '^(login|resetPassword|2fa|aiLibrary|LayoutAdmin|Connections)\.' || true); \
     if [ -n "$left" ]; then echo "frontend: the build still carries $left" >&2; exit 1; fi
+# Data enters through the deployment's data plugins alone: no control that adds
+# a connection or a file is left in any chunk.
+RUN left=$(grep -rlF 'Add Data' dist --include='*.js' || true); \
+    if [ -n "$left" ]; then echo "frontend: the build still offers Add Data in $left" >&2; exit 1; fi
 # The notices open with upstream's own licence and notice, at the root.
 COPY LICENSE NOTICE /src/
 COPY open-meridian/ci/notices.mjs /src/open-meridian/ci/notices.mjs

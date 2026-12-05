@@ -283,9 +283,11 @@ export default function ManageAppsDialog() {
                   <p className="body-xs-medium text-light-900 dark:text-light-100 whitespace-nowrap flex-shrink-0">
                     {source.name}
                   </p>
-                  <p className="body-xs-regular text-light-600 dark:text-dark-50 truncate min-w-0">
-                    {source.url}
-                  </p>
+                  {import.meta.env.VITE_OPEN_MERIDIAN !== "true" && (
+                    <p className="body-xs-regular text-light-600 dark:text-dark-50 truncate min-w-0">
+                      {source.url}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-2.5 flex-shrink-0">
                   <div

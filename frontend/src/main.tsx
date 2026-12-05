@@ -52,7 +52,7 @@ const AdminUsers = /* @__PURE__ */ lazy(() => import("./routes/admin/users"));
 const AdminWidgets = /* @__PURE__ */ lazy(() => import("./routes/admin/widgets"));
 const AILibrary = /* @__PURE__ */ lazy(() => import("./routes/aiLibrary"));
 const MenuHomePage = lazy(() => import("./routes/appHome"));
-const ConnectionsPage = lazy(() => import("./routes/Connections"));
+const ConnectionsPage = /* @__PURE__ */ lazy(() => import("./routes/Connections"));
 const HomePage = lazy(() => import("./routes/home"));
 const LoginPage = /* @__PURE__ */ lazy(() => import("./routes/login"));
 const DataConnectors = lazy(() => import("./routes/newDataConnectors"));
@@ -226,11 +226,17 @@ const router = createBrowserRouter([
             element: <S children={<Settings />} />,
             id: "app-settings",
           },
-          {
-            path: "connections",
-            element: <S children={<ConnectionsPage />} />,
-            id: "app-connections",
-          },
+          // Open Meridian's build has no Connections page: the deployment's
+          // data plugins decide the connections, and none has an address.
+          ...(OPEN_MERIDIAN
+            ? []
+            : [
+                {
+                  path: "connections",
+                  element: <S children={<ConnectionsPage />} />,
+                  id: "app-connections",
+                },
+              ]),
 
           {
             path: "*",

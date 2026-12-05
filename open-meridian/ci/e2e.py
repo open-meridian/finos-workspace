@@ -5,10 +5,11 @@ grants pat View on the workspace's two roles, reporting and signal (a user
 group, an access group a role, a permission each on all accounts); licenses `ecb:ecb_fx` and entitles the
 workspace to it. Then, as pat, through the dashboard:
 
-1. the latest EUR/USD with its time: in the ECB's app, from its own
-   connection and naming its dataset (signal), and in the Open Meridian app
-   at the deployment's source priority, naming none (reporting);
-2. the ECB's data-age widget is filled;
+1. the euro's latest price in dollars with its time: in the ECB's app's
+   Latest prices, from its own connection and naming its dataset (signal);
+   and EUR/USD in the Open Meridian app at the deployment's source priority,
+   naming none (reporting);
+2. the Open Meridian app's dataset-ages widget is filled with the ECB's;
 3. in the Open Meridian app, the instrument lookup finds EUR/USD in the
    master, and the comparison says no pair is quoted by two sources (the
    ECB is the run's one source);
@@ -311,18 +312,16 @@ def scroll_dashboard(page: Page) -> None:
 
 
 def rates_row(page: Page) -> str:
-    """The ECB's rates table's EUR/USD row, naming its dataset; the chart
-    names the business date too, and has no row. Its time reads HH:MM:SSZ,
-    after its own day where that is not the business date."""
-    for text in widget_texts(page, "Business date"):
+    """The ECB's Latest prices row of the euro in dollars, in a widget naming
+    its dataset. Its time reads HH:MM:SSZ, after its own day where that is
+    not the business date."""
+    for text in widget_texts(page, f"From {DATASET}"):
         match = re.search(
-            r"EUR/USD\s+([0-9.]+)\s+(\d{4}-\d\d-\d\d)\s+((?:\d{4}-\d\d-\d\d )?\d\d:\d\d:\d\dZ)\s+("
-            + DATASET
-            + ")",
+            r"EUR\s+close\s+([0-9.]+)\s+USD\s+(\d{4}-\d\d-\d\d)\s+((?:\d{4}-\d\d-\d\d )?\d\d:\d\d:\d\dZ)",
             text,
         )
         if match:
-            return match.group(0)
+            return f"{match.group(0)} from {DATASET}"
     return ""
 
 
@@ -362,11 +361,7 @@ def checks(browser, page: Page) -> None:
             open_workspace(page)
         return row
 
-    say(f"the rates widget: {until('EUR/USD with its time', 900, eur_usd, every=15)}")
-    # 2. The data age, in the ECB's app.
-    ages = until("the data-age widget filled", 120, lambda: DATASET in widget_text(page, "Last heard")
-                 and widget_text(page, "Last heard"))
-    say(f"the data-age widget: {' '.join(ages.split())[:200]}")
+    say(f"the latest prices widget: {until('the euro in dollars with its time', 900, eur_usd, every=15)}")
     open_workspace(page, OM_APP)
     mastered = until("the Open Meridian app's EUR/USD", 120, lambda: next(
         (t for t in widget_texts(page, PRIORITY) if re.search(r"EUR/USD\s+[0-9.]+", t)), ""))
@@ -390,6 +385,16 @@ def checks(browser, page: Page) -> None:
 
     comparison = until("the comparison, the ECB the one source", 120, compared)
     say(f"the comparison: {' '.join(comparison.split())[:200]}")
+
+    # 2. The data age, across sources, in the Open Meridian app: its last
+    # widget.
+    def aged():
+        scroll_dashboard(page)
+        t = widget_text(page, "Last heard")
+        return DATASET in t and t
+
+    ages = until("the data-age widget filled", 120, aged)
+    say(f"the data-age widget: {' '.join(ages.split())[:200]}")
 
     # 4. No route out.
     out = sorted({url for frame, url in asked

@@ -28,6 +28,13 @@ const searchTabs = [
 
 export type SearchTabId = (typeof searchTabs)[number]["id"];
 
+// Open Meridian's build (VITE_OPEN_MERIDIAN=true): data enters only through the
+// deployment's data plugins, so the dialog offers no tab that adds a connection.
+const OPEN_MERIDIAN = import.meta.env.VITE_OPEN_MERIDIAN === "true";
+const shownTabs: readonly (typeof searchTabs)[number][] = OPEN_MERIDIAN
+  ? searchTabs.filter((tab) => tab.id !== "data")
+  : searchTabs;
+
 export type SearchDialogState = {
   selectedWidgets: WidgetItem[];
   selectedCategory: string;
@@ -249,7 +256,7 @@ const SearchDialog = memo(({ isMobile }: { isMobile?: boolean }) => {
         preventDefault(event);
 
         setInitialSelectedSearchTab(
-          searchTabs[Number.parseInt(event.code.slice(-1), 10) - 1].id,
+          (shownTabs[Number.parseInt(event.code.slice(-1), 10) - 1] ?? shownTabs[0]).id,
         );
       }
 
@@ -327,19 +334,19 @@ const SearchDialog = memo(({ isMobile }: { isMobile?: boolean }) => {
     if (!search) return;
 
     function nextTab() {
-      const currentIndex = searchTabs.findIndex(
+      const currentIndex = shownTabs.findIndex(
         (tab) => tab.id === initialSelectedSearchTab,
       );
-      const nextIndex = (currentIndex + 1) % searchTabs.length;
-      setInitialSelectedSearchTab(searchTabs[nextIndex].id);
+      const nextIndex = (currentIndex + 1) % shownTabs.length;
+      setInitialSelectedSearchTab(shownTabs[nextIndex].id);
     }
 
     function prevTab() {
-      const currentIndex = searchTabs.findIndex(
+      const currentIndex = shownTabs.findIndex(
         (tab) => tab.id === initialSelectedSearchTab,
       );
-      const prevIndex = (currentIndex - 1 + searchTabs.length) % searchTabs.length;
-      setInitialSelectedSearchTab(searchTabs[prevIndex].id);
+      const prevIndex = (currentIndex - 1 + shownTabs.length) % shownTabs.length;
+      setInitialSelectedSearchTab(shownTabs[prevIndex].id);
     }
 
     function handleKeyDown(event: KeyboardEvent) {
@@ -361,7 +368,7 @@ const SearchDialog = memo(({ isMobile }: { isMobile?: boolean }) => {
     (tabId: SearchTabId) => {
       if (tabId === "widgets") return null;
 
-      if (tabId === "data") {
+      if (tabId === "data" && !OPEN_MERIDIAN) {
         return (
           <DataConnectorProvider onWidgetAdded={() => onOpenChange(false)}>
             <DataConnectionTabs showAppsSection={false} showIcons={false} />
@@ -401,7 +408,7 @@ const SearchDialog = memo(({ isMobile }: { isMobile?: boolean }) => {
           }}
         >
           <TabsList className="grid w-full grid-cols-2">
-            {searchTabs.map((tab) => (
+            {shownTabs.map((tab) => (
               <TabsTrigger
                 key={tab.id}
                 value={tab.id}
@@ -463,7 +470,7 @@ const SearchDialog = memo(({ isMobile }: { isMobile?: boolean }) => {
         }}
       >
         <TabsList>
-          {searchTabs.map((tab) => (
+          {shownTabs.map((tab) => (
             <TabsTrigger
               key={tab.id}
               value={tab.id}

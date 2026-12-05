@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from standin import DATASET, VALID_ROWS, Sidecar  # noqa: E402
 
-from workspace import api, widgets  # noqa: E402
+from workspace import api, source_widgets, widgets  # noqa: E402
 from workspace.lake import Lake, Rate, Source  # noqa: E402
 from workspace.pages import CSP, SERVED, pages, use  # noqa: E402
 
@@ -202,7 +202,7 @@ def test_the_starter_dashboards_place_every_widget_and_no_prompt_or_agent() -> N
 
 def test_the_rates_table_shows_eur_usd_with_its_time_and_source() -> None:
     c, _ = client()
-    rows = json.loads(widget(c, "fx_rates_table" + ECB, "&raw=true").body)
+    rows = json.loads(widget(c, "fx_rates_table", "&raw=true").body)
     usd = next(row for row in rows if row["pair"] == "EUR/USD")
     assert usd == {
         "pair": "EUR/USD",
@@ -211,13 +211,11 @@ def test_the_rates_table_shows_eur_usd_with_its_time_and_source() -> None:
         "business_date": "2025-11-20",
         "valid_from": "2025-11-20T15:00:00Z",
         "recorded_at": "2025-11-20T16:00:00Z",
-        "dataset": DATASET,
+        "dataset": "",
     }
-    page = widget(c, "fx_rates_table" + ECB).text
+    page = widget(c, "fx_rates_table").text
     assert "<td>EUR/USD</td><td class=n>1.1225</td>" in page
-    assert f"From {DATASET}" in page
-    chart = widget(c, "fx_rates_chart" + ECB).text
-    assert "<svg" in chart and f"from {DATASET}" in chart
+    assert "<svg" in widget(c, "fx_rates_chart").text
 
 
 def test_with_the_entitlement_withdrawn_each_widget_shows_the_refusal_not_an_empty_table() -> None:
@@ -251,7 +249,7 @@ def test_with_no_dataset_listed_the_rates_show_the_refusal_as_a_deployment_answe
 
 def test_the_data_age_widget_is_filled() -> None:
     c, _ = client()
-    rows = json.loads(widget(c, "dataset_ages/ecb", "&raw=true").body)
+    rows = json.loads(widget(c, "dataset_ages", "&raw=true").body)
     assert rows[0]["dataset"] == DATASET and rows[0]["entitled"] is True
     assert rows[0]["alive_at"] == "2025-11-20T00:00:00Z" and rows[0]["age_seconds"] > 0
 
@@ -260,10 +258,10 @@ def test_the_data_age_widget_counts_the_rows_the_lake_holds() -> None:
     # The lake's dataset listing states each dataset's valid rows and, where
     # its data plugin records it, its liveness; it states no newest row.
     c, _ = client(Sidecar(alive_ns=0))
-    rows = json.loads(widget(c, "dataset_ages/ecb", "&raw=true").body)
+    rows = json.loads(widget(c, "dataset_ages", "&raw=true").body)
     assert rows[0]["valid_rows"] == VALID_ROWS and "newest_row" not in rows[0]
     assert rows[0]["alive_at"] == "" and rows[0]["age_seconds"] is None
-    page = widget(c, "dataset_ages/ecb").text
+    page = widget(c, "dataset_ages").text
     assert "Valid rows" in page and f">{VALID_ROWS}<" in page
     assert "No liveness recorded" in page and "Not heard yet" not in page
 
@@ -317,9 +315,7 @@ def test_the_runtime_config_turns_off_every_agent_surface_and_names_the_page() -
 #: Each widget, by its endpoint and whether it names a dataset: its read
 #: tool and the role both serve.
 PARITY = {
-    ("fx_rates_table", True): ("read_source_fx_rates", "signal"),
-    ("fx_rates_chart", True): ("read_source_fx_rates", "signal"),
-    ("dataset_ages", True): ("read_dataset_ages", "signal"),
+    ("dataset_ages", False): ("read_dataset_ages", "signal"),
     ("fx_rates_table", False): ("read_fx_rates", "reporting"),
     ("fx_rates_chart", False): ("read_fx_rates", "reporting"),
     ("instrument_lookup", False): ("read_instrument", "reporting"),
@@ -335,7 +331,9 @@ def _kind(endpoint: str) -> tuple[str, bool]:
 def test_every_read_the_page_shows_has_its_read_tool_at_the_same_levels_and_role() -> None:
     c, _ = client(Sidecar(others=("oanda:daily", "fred:fred_public")))
     shown = {_kind(each["endpoint"]) for each in catalogue(c).values()}
-    assert shown == set(PARITY)
+    # A source's widgets (batch 11) have no read tool of their own yet: one
+    # would need a name the product owner has not approved.
+    assert {each for each in shown if each[0] not in source_widgets.KINDS} == set(PARITY)
     tools = {tool.name: tool for tool in pages.tools}
     for name, role in set(PARITY.values()):
         tool = tools[name]
@@ -347,15 +345,6 @@ def test_every_read_the_page_shows_has_its_read_tool_at_the_same_levels_and_role
 def test_each_read_tool_answers_what_its_widget_shows() -> None:
     c, _ = client()
     for level in ("write", "read"):
-        by_source = c.call_tool("read_source_fx_rates", {"dataset": DATASET}, level=level)
-        assert by_source.status == 200 and by_source.outcome == "unchanged"
-        shown = json.loads(widget(c, "fx_rates_table" + ECB, "&raw=true").body)
-        # The widget's rows carry a rate as a JSON number, as Workspace reads
-        # it; the tool's as a decimal string, as every tool answers one.
-        assert [{**r, "rate": Decimal(r["rate"])} for r in by_source.data["rates"]] == [
-            {**r, "rate": Decimal(str(r["rate"]))} for r in shown
-        ]
-        assert {r["dataset"] for r in shown} == {DATASET}
         mastered = c.call_tool("read_fx_rates", level=level)
         shown = json.loads(widget(c, "fx_rates_table", "&raw=true").body)
         assert [{**r, "rate": Decimal(r["rate"])} for r in mastered.data["rates"]] == [
@@ -364,7 +353,7 @@ def test_each_read_tool_answers_what_its_widget_shows() -> None:
         # The deployment's own view names no source.
         assert {r["dataset"] for r in shown} == {""} and len(shown) == 3
         ages = c.call_tool("read_dataset_ages", {"source": "ecb"}, level=level).data["datasets"]
-        shown = json.loads(widget(c, "dataset_ages/ecb", "&raw=true").body)
+        shown = json.loads(widget(c, "dataset_ages", "&source=ecb&raw=true").body)
         assert [a["dataset"] for a in ages] == [s["dataset"] for s in shown] == [DATASET]
         found = c.call_tool("read_instrument", {"query": "EUR/USD"}, level=level).data["found"]
         listed = json.loads(widget(c, "instrument_lookup", "&query=EUR%2FUSD&raw=true").body)
@@ -402,17 +391,24 @@ def test_each_data_plugin_listed_has_a_group_named_by_its_vendor() -> None:
     for key, each in catalogue(c).items():
         groups.setdefault(each["category"], set()).add(key)
     assert groups == {
-        "European Central Bank": {
-            "fx_rates_table__ecb_ecb_fx", "fx_rates_chart__ecb_ecb_fx", "dataset_ages__ecb",
-        },
-        "OANDA": {"fx_rates_table__oanda_daily", "fx_rates_chart__oanda_daily", "dataset_ages__oanda"},
-        # A source recording no prices has no rates widget: its datasets only.
-        "Federal Reserve Bank of St. Louis": {"dataset_ages__fred"},
+        # Each source's widgets, by the types its datasets declare.
+        "European Central Bank": {"latest_prices__ecb_ecb_fx", "price_history__ecb_ecb_fx"},
+        "OANDA": {"latest_prices__oanda_daily", "price_history__oanda_daily"},
+        "FRED": {"rates__fred_fred_public", "rate_history__fred_fred_public"},
         # The Open Meridian group is the deployment's own view: the rates at
-        # its source priority, and the master; and the comparison across
-        # the sources.
-        "Open Meridian": {"fx_rates_table", "fx_rates_chart", "instrument_lookup", "fx_comparison"},
+        # its source priority, and the master; and, across the sources, the
+        # comparison and each dataset's age.
+        "Open Meridian": {"fx_rates_table", "fx_rates_chart", "instrument_lookup", "fx_comparison", "dataset_ages"},
     }
+
+
+def test_a_source_is_named_by_its_aggregator_where_its_datasets_declare_one() -> None:
+    # FRED declares each series' publisher as its vendor, and itself as the
+    # aggregator: its app is FRED's, not that sentence.
+    c, _ = client(Sidecar(others=("fred:fred_public",)))
+    names = {each["category"] for each in catalogue(c).values()}
+    assert "FRED" in names
+    assert "Each series' publisher, as FRED states it" not in names
 
 
 def test_a_source_with_no_dataset_listed_has_no_group() -> None:
@@ -420,23 +416,21 @@ def test_a_source_with_no_dataset_listed_has_no_group() -> None:
     assert "OANDA" not in {each["category"] for each in catalogue(c).values()}
 
 
-def test_each_rates_widget_reads_its_one_dataset_by_name_and_says_which() -> None:
+def test_each_source_widget_reads_its_one_dataset_by_name_and_says_which() -> None:
     c, sidecar = client(Sidecar(others=("oanda:daily",)))
     oanda = "/" + quote("oanda:daily", safe="")
-    rows = json.loads(widget(c, "fx_rates_table" + oanda, "&raw=true").body)
-    assert [(r["pair"], r["rate"], r["dataset"]) for r in rows] == [("EUR/USD", 1.1231, "oanda:daily")]
-    assert "From oanda:daily" in widget(c, "fx_rates_table" + oanda).text
-    ecb = json.loads(widget(c, "fx_rates_table" + ECB, "&raw=true").body)
-    assert {r["dataset"] for r in ecb} == {DATASET} and len(ecb) == 3
+    rows = json.loads(widget(c, "latest_prices" + oanda, "&raw=true").body)
+    assert [(r["instrument"], r["price"], r["dataset"]) for r in rows] == [("EUR", 1.1231, "oanda:daily")]
+    assert "From oanda:daily" in widget(c, "latest_prices" + oanda).text
     # Every price a source's widget read named its one dataset.
     assert sidecar.asked_sources and all(len(named) == 1 for named in sidecar.asked_sources)
-    described = catalogue(c)["fx_rates_table__oanda_daily"]
+    described = catalogue(c)["latest_prices__oanda_daily"]
     assert "oanda:daily" in described["name"] and described["source"] == "oanda:daily"
 
 
-def test_a_source_s_dataset_ages_widget_lists_its_datasets_alone() -> None:
+def test_the_dataset_ages_widget_filters_to_one_source() -> None:
     c, _ = client(Sidecar(others=("oanda:daily", "fred:fred_public")))
-    rows = json.loads(widget(c, "dataset_ages/fred", "&raw=true").body)
+    rows = json.loads(widget(c, "dataset_ages", "&source=fred&raw=true").body)
     assert [r["dataset"] for r in rows] == ["fred:fred_public"]
 
 
@@ -466,7 +460,7 @@ def test_at_view_with_no_dataset_of_rates_entitled_the_table_and_chart_name_the_
 def test_at_view_with_the_lake_not_answering_the_page_says_so_in_a_line(failing) -> None:
     c, _ = client(Sidecar(lake=failing), budget=0.3)
     started = time.perf_counter()
-    for name in ("fx_rates_table" + ECB, "fx_rates_chart" + ECB, "fx_rates_table", "dataset_ages/ecb"):
+    for name in ("fx_rates_table" + ECB, "fx_rates_chart" + ECB, "fx_rates_table", "dataset_ages"):
         answer = widget(c, name, level="read")
         page = answer.text
         assert answer.status == 200 and "data-refused" in page, name
@@ -492,7 +486,7 @@ def test_a_person_holding_only_reporting_is_served_the_open_meridian_group_alone
     assert {each["category"] for each in served.values()} == {"Open Meridian"}
     assert set(served) == {"fx_rates_table", "fx_rates_chart", "instrument_lookup"}
     assert "EUR/USD" in widget(c, "fx_rates_table", roles=["reporting"]).text
-    for each in ("fx_rates_table" + ECB, "dataset_ages/ecb"):
+    for each in ("fx_rates_table" + ECB, "dataset_ages"):
         refused = widget(c, each, roles=["reporting"])
         assert refused.status == 403 and "signal role" in json.loads(refused.body)["detail"]
     assert c.call_tool("read_source_fx_rates", {"dataset": DATASET}, roles=["reporting"]).status == 403
@@ -502,10 +496,10 @@ def test_a_person_holding_only_signal_is_served_the_sources_groups_and_the_compa
     c, _ = client(Sidecar(others=("oanda:daily",)))
     served = catalogue(c, roles=["signal"])
     assert {each["category"] for each in served.values()} == {"European Central Bank", "OANDA", "Open Meridian"}
-    assert {key for key, each in served.items() if each["category"] == "Open Meridian"} == {"fx_comparison"}
+    assert {key for key, each in served.items() if each["category"] == "Open Meridian"} == {"fx_comparison", "dataset_ages"}
     for each in ("fx_rates_table", "instrument_lookup"):
         assert widget(c, each, roles=["signal"]).status == 403
-    assert "EUR/USD" in widget(c, "fx_rates_table" + ECB, roles=["signal"]).text
+    assert "1.1225" in widget(c, "latest_prices" + ECB, roles=["signal"]).text
     assert "EUR/USD" in widget(c, "fx_comparison", roles=["signal"]).text
     apps = [app for each in connections(c, roles=["signal"]) for app in json.loads(ask(c, each, "apps.json", roles=["signal"]).body)]
     assert {item["i"] for app in apps for item in app["tabs"]["rates"]["layout"]} == set(served)
@@ -539,17 +533,17 @@ def test_with_three_sources_listed_both_roles_are_listed_four_connections() -> N
     c, _ = client(Sidecar(others=THREE))
     listed = connections(c)
     assert [each["name"] for each in listed] == [
-        "European Central Bank", "Federal Reserve Bank of St. Louis", "OANDA", "Open Meridian",
+        "European Central Bank", "FRED", "OANDA", "Open Meridian",
     ]
     assert len({each["id"] for each in listed}) == 4
     # No request leaves the process: no address names a host that resolves.
     assert all(urlsplit(each["url"]).hostname.endswith(".invalid") for each in listed)
     folders = {each["name"]: set(json.loads(ask(c, each, "widgets.json").body)) for each in listed}
     assert folders == {
-        "European Central Bank": {"fx_rates_table__ecb_ecb_fx", "fx_rates_chart__ecb_ecb_fx", "dataset_ages__ecb"},
-        "OANDA": {"fx_rates_table__oanda_daily", "fx_rates_chart__oanda_daily", "dataset_ages__oanda"},
-        "Federal Reserve Bank of St. Louis": {"dataset_ages__fred"},
-        "Open Meridian": {"fx_rates_table", "fx_rates_chart", "instrument_lookup", "fx_comparison"},
+        "European Central Bank": {"latest_prices__ecb_ecb_fx", "price_history__ecb_ecb_fx"},
+        "OANDA": {"latest_prices__oanda_daily", "price_history__oanda_daily"},
+        "FRED": {"rates__fred_fred_public", "rate_history__fred_fred_public"},
+        "Open Meridian": {"fx_rates_table", "fx_rates_chart", "instrument_lookup", "fx_comparison", "dataset_ages"},
     }
 
 
@@ -567,21 +561,21 @@ def test_holding_only_reporting_one_connection_is_listed_with_the_reporting_widg
 def test_holding_only_signal_the_open_meridian_folder_holds_the_comparison_alone() -> None:
     c, _ = client(Sidecar(others=THREE))
     listed = {each["name"]: each for each in connections(c, roles=["signal"])}
-    assert set(listed) == {"European Central Bank", "Federal Reserve Bank of St. Louis", "OANDA", "Open Meridian"}
+    assert set(listed) == {"European Central Bank", "FRED", "OANDA", "Open Meridian"}
     served = json.loads(ask(c, listed["Open Meridian"], "widgets.json", roles=["signal"]).body)
-    assert set(served) == {"fx_comparison"}
+    assert set(served) == {"fx_comparison", "dataset_ages"}
 
 
 def test_a_source_s_widget_through_another_source_s_connection_is_refused() -> None:
     c, _ = client(Sidecar(others=THREE))
     listed = {each["name"]: each for each in connections(c)}
     ecb, oanda = listed["European Central Bank"], listed["OANDA"]
-    assert ask(c, ecb, "fx_rates_table" + ECB, "&raw=true").status == 200
-    assert ask(c, oanda, "fx_rates_table" + ECB, "&raw=true").status == 403
-    assert ask(c, oanda, "dataset_ages/ecb").status == 403
+    assert ask(c, ecb, "latest_prices" + ECB, "&raw=true").status == 200
+    assert ask(c, oanda, "latest_prices" + ECB, "&raw=true").status == 403
+    assert ask(c, oanda, "dataset_ages").status == 403
     # Nor through the Open Meridian connection, nor at another's address.
-    assert ask(c, listed["Open Meridian"], "fx_rates_table" + ECB).status == 403
-    assert ask(c, oanda, "", url=f"{ecb['url']}/fx_rates_table{ECB}").status == 403
+    assert ask(c, listed["Open Meridian"], "latest_prices" + ECB).status == 403
+    assert ask(c, oanda, "", url=f"{ecb['url']}/latest_prices{ECB}").status == 403
     # A connection not listed is refused.
     unlisted = {"id": "source-nowhere", "url": "http://nowhere.source.meridian.invalid"}
     assert ask(c, unlisted, "widgets.json").status == 403
@@ -593,7 +587,7 @@ def test_a_source_that_stops_being_listed_or_entitled_drops_its_connection_and_a
     c, _ = client(Sidecar(entitled=False, others=("oanda:daily",)))
     assert "European Central Bank" not in [each["name"] for each in connections(c)]
     c, _ = client(Sidecar(others=THREE))
-    assert "Federal Reserve Bank of St. Louis" in [each["name"] for each in connections(c)]
+    assert "FRED" in [each["name"] for each in connections(c)]
 
 
 def test_apps_json_answers_one_app_per_folder_the_caller_can_see() -> None:

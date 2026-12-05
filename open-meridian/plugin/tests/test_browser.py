@@ -28,8 +28,9 @@ WIDTHS = (375, 582, 1280)
 #: The width this workspace is stated to work at, at the least (its docs).
 MINIMUM = 375
 
-#: Workspace's own screens its sidebar leads to, besides a dashboard.
-SCREENS = ("/app", "/app/connections", "/app/widgets")
+#: Workspace's own screens its sidebar leads to, besides a dashboard. Its
+#: build has no Connections page: data enters through data plugins alone.
+SCREENS = ("/app", "/app/widgets")
 
 if os.environ.get("BROWSER_REQUIRED") == "1":
     import playwright.sync_api as playwright
@@ -102,7 +103,7 @@ def test_the_starter_dashboard_at_each_width_reaches_only_its_own_origin() -> No
                 asked: list[str] = []
                 page.on("request", lambda r: asked.append(r.url))
                 open_dashboard(page, base)
-                assert frame_text(page, "EUR/USD"), f"no EUR/USD at {width}"
+                assert frame_text(page, "From ecb:ecb_fx"), f"no ECB widget at {width}"
                 page.wait_for_timeout(1000)
                 scroll = page.evaluate("document.documentElement.scrollWidth")
                 assert scroll <= width, f"{scroll}px wide at {width}"
@@ -141,6 +142,30 @@ def test_each_of_its_own_screens_at_each_width_fits_and_reaches_only_its_own_ori
                     elsewhere = sorted({u for u in asked if not u.startswith(base) and not u.startswith(("data:", "blob:", "about:"))})
                     assert elsewhere == [], (screen, width, elsewhere)
                     page.close()
+            browser.close()
+    finally:
+        process.kill()
+
+
+def test_the_widgets_library_draws_no_connection_address_and_no_connection_control() -> None:
+    process, base = serve(entitled=True)
+    try:
+        with playwright.sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base + "/app/widgets")
+            page.wait_for_load_state("load", timeout=30_000)
+            # The library lists each source the plugin holds.
+            page.get_by_text("European Central Bank").first.wait_for(timeout=30_000)
+            text = page.inner_text("body")
+            assert ".invalid" not in text
+            assert "Add Data" not in text
+            assert "Backend Widgets" not in text
+            assert page.get_by_role("button", name="Add Data").count() == 0
+            page.goto(base + "/app/connections")
+            page.wait_for_load_state("load", timeout=30_000)
+            page.wait_for_timeout(1000)
+            assert "Add Data" not in page.inner_text("body")
             browser.close()
     finally:
         process.kill()

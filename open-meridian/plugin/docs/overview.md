@@ -17,10 +17,16 @@ The plugin holds two roles, and each widget is served by one of them, to
 whoever holds read or write on that role:
 
 - **signal**, the reads by source. Each data plugin with a dataset this
-  plugin is entitled to has its own folder and app, named by its vendor:
-  its latest reference rates, read from its dataset alone and naming it,
-  and the ages of its datasets. In the Open Meridian folder, signal also
-  serves the comparison: each source's latest rate of each pair two or more
+  plugin is entitled to has its own folder and app, named by its
+  aggregator where its datasets declare one, else by its vendor. It holds
+  three or four widgets, chosen by the data types its datasets declare:
+  latest prices, price history, quotes, recent trades, rates, rate history,
+  markets or an option chain, each read from one dataset of the source and
+  naming it. A widget takes its instruments as a parameter, starting on a
+  default for the source where it has one, and a dataset that holds nothing
+  for them says so in a line. In the Open Meridian folder, signal also
+  serves each dataset's age across sources, filtered to one source on ask,
+  and the comparison: each source's latest rate of each pair two or more
   sources quote, side by side and each naming its dataset, with the highest,
   the lowest, the median and the spread between the highest and the lowest in
   basis points of the median.
