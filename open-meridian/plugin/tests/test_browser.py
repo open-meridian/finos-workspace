@@ -1,8 +1,9 @@
 """Workspace's own UI in a browser, on the wrapper with the stand-in
 sidecar (tests/dev.py): at 375, 582 and 1280 wide, no horizontal scroll;
 the starter dashboard shows EUR/USD; each screen its sidebar leads to (Apps,
-Connections, Widgets) fits too; every request the page makes is to its own
-origin; and with the entitlement withdrawn the rates show the refusal.
+Widgets) fits too, and neither draws a connection's address or control;
+every request the page makes is to its own origin; and with the entitlement
+withdrawn the rates show the refusal.
 
 Needs the front end built into web/ (open-meridian/ci/frontend.sh) and
 Playwright's Chromium; skipped without them, except where BROWSER_REQUIRED=1
@@ -166,6 +167,28 @@ def test_the_widgets_library_draws_no_connection_address_and_no_connection_contr
             page.wait_for_load_state("load", timeout=30_000)
             page.wait_for_timeout(1000)
             assert "Add Data" not in page.inner_text("body")
+            browser.close()
+    finally:
+        process.kill()
+
+
+def test_the_apps_page_draws_no_connection_address_control_or_backend_filter() -> None:
+    process, base = serve(entitled=True)
+    try:
+        with playwright.sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base + "/app")
+            page.wait_for_load_state("load", timeout=30_000)
+            # The page lists each source's app; the source apps filter by source.
+            app_card(page, "European Central Bank").wait_for(timeout=30_000)
+            text = page.inner_text("body")
+            assert ".invalid" not in text
+            assert "Add Data" not in text
+            assert "backend" not in text.lower()
+            # A source's app offers no control that removes its connection.
+            card = app_card(page, "European Central Bank").locator("xpath=ancestor::div[@role='button'][1]")
+            assert card.locator("[aria-haspopup=menu]").count() == 0
             browser.close()
     finally:
         process.kill()

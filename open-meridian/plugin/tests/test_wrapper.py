@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from standin import DATASET, VALID_ROWS, Sidecar  # noqa: E402
 
-from workspace import api, source_widgets, widgets  # noqa: E402
+from workspace import api, widgets  # noqa: E402
 from workspace.lake import Lake, Rate, Source  # noqa: E402
 from workspace.pages import CSP, SERVED, pages, use  # noqa: E402
 
@@ -320,6 +320,13 @@ PARITY = {
     ("fx_rates_chart", False): ("read_fx_rates", "reporting"),
     ("instrument_lookup", False): ("read_instrument", "reporting"),
     ("fx_comparison", False): ("read_fx_comparison", "signal"),
+    # Each source's widgets, each reading the dataset it names.
+    ("latest_prices", True): ("read_source_latest_prices", "signal"),
+    ("price_history", True): ("read_source_price_history", "signal"),
+    ("rates", True): ("read_source_rates", "signal"),
+    ("rate_history", True): ("read_source_rate_history", "signal"),
+    ("markets", True): ("read_source_markets", "signal"),
+    ("option_chain", True): ("read_source_option_chain", "signal"),
 }
 
 
@@ -329,11 +336,9 @@ def _kind(endpoint: str) -> tuple[str, bool]:
 
 
 def test_every_read_the_page_shows_has_its_read_tool_at_the_same_levels_and_role() -> None:
-    c, _ = client(Sidecar(others=("oanda:daily", "fred:fred_public")))
+    c, _ = client(Sidecar(others=("oanda:daily", "fred:fred_public", "kitchen:all", "tradier:options")))
     shown = {_kind(each["endpoint"]) for each in catalogue(c).values()}
-    # A source's widgets (batch 11) have no read tool of their own yet: one
-    # would need a name the product owner has not approved.
-    assert {each for each in shown if each[0] not in source_widgets.KINDS} == set(PARITY)
+    assert shown == set(PARITY)
     tools = {tool.name: tool for tool in pages.tools}
     for name, role in set(PARITY.values()):
         tool = tools[name]
@@ -489,7 +494,7 @@ def test_a_person_holding_only_reporting_is_served_the_open_meridian_group_alone
     for each in ("fx_rates_table" + ECB, "dataset_ages"):
         refused = widget(c, each, roles=["reporting"])
         assert refused.status == 403 and "signal role" in json.loads(refused.body)["detail"]
-    assert c.call_tool("read_source_fx_rates", {"dataset": DATASET}, roles=["reporting"]).status == 403
+    assert c.call_tool("read_source_latest_prices", {"dataset": DATASET}, roles=["reporting"]).status == 403
 
 
 def test_a_person_holding_only_signal_is_served_the_sources_groups_and_the_comparison() -> None:
@@ -695,8 +700,9 @@ def test_the_comparison_leaves_out_a_dataset_whose_source_states_nothing_for_the
     c, _ = client(Sidecar(others=("oanda:daily", "quiet:daily")))
     answered = c.call_tool("read_fx_comparison", level="read")
     assert answered.status == 200 and answered.data["not_read"] == []
-    tool = c.call_tool("read_source_fx_rates", {"dataset": "quiet:daily"}, level="read")
-    assert tool.status == 422 and "quiet:daily holds no rate of the euro" in json.dumps(tool.json)
+    tool = c.call_tool("read_source_latest_prices", {"dataset": "quiet:daily", "instruments": "EUR"}, level="read")
+    assert tool.status == 200 and tool.data["rows"] == []
+    assert tool.data["note"] == "quiet:daily holds no prices for EUR yet (its source states nothing for it)."
 
 
 def test_the_comparison_still_says_a_dataset_past_its_time_was_not_read() -> None:
@@ -708,9 +714,12 @@ def test_the_comparison_still_says_a_dataset_past_its_time_was_not_read() -> Non
     assert [line.split(":", 2)[:2] for line in answered.data["not_read"]] == [["late", "daily"]]
 
 
-def test_one_dataset_that_holds_no_rate_of_the_euro_says_so_not_that_it_did_not_answer() -> None:
+def test_read_source_fx_rates_is_retired_and_a_dataset_holding_none_says_so_in_a_line() -> None:
+    # Its widget went with the per-source FX rates; the latest prices read
+    # one dataset by name in its place.
+    assert "read_source_fx_rates" not in {tool.name for tool in pages.tools}
     c, _ = client(Sidecar(others=("alpaca:daily",)))
-    tool = c.call_tool("read_source_fx_rates", {"dataset": "alpaca:daily"}, level="read")
-    said = json.dumps(tool.json)
-    assert tool.status == 422 and tool.json["reason"] == "declined"
-    assert "alpaca:daily holds no rate of the euro" in said and "did not answer" not in said
+    tool = c.call_tool("read_source_latest_prices", {"dataset": "alpaca:daily", "instruments": "EUR"}, level="read")
+    assert tool.status == 200 and tool.data["rows"] == []
+    assert tool.data["note"] == "alpaca:daily holds no prices for EUR yet (not covered by any dataset)."
+    assert "did not answer" not in tool.data["note"]

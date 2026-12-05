@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+- `read_source_fx_rates` is retired: its widget went in 0.5.0, and `read_source_latest_prices` covers it.
+- New read tools, one for each kind of source widget: `read_source_latest_prices`, `read_source_price_history`, `read_source_rates`, `read_source_rate_history`, `read_source_markets` and `read_source_option_chain`.
+- Each dataset's widgets start on instruments set for that dataset and widget; a dataset with none starts empty and says so in a line.
+- In a source's widget, a bare word is tried first as `symbol:<word>@<the dataset's instance>`, then as a currency or a ticker.
+- Quotes and Recent trades are left out of every source's app: a one-off read finds no rows in a live or stream dataset.
+- Known: Quotes and recent trades return when standing wants are served.
+- The Apps page has no filter by backend, and a source's app card offers no Delete Backend: the plugin decides the sources.
+
 ## 0.5.0
 
 - Each source's app holds three or four widgets, chosen by the data types its datasets declare: Latest prices, Price history, Quotes, Recent trades, Rates, Rate history, Markets or Option chain, each reading one dataset of the source by name.

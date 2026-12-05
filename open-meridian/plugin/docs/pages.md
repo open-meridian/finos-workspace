@@ -10,10 +10,13 @@ Each read the Workspace page shows is also a read tool on the deployment's
 MCP surface, under Open and View as the page is, served by the same role as
 its widget: `read_fx_rates` (the Open Meridian folder's rates table and chart)
 and `read_instrument` (the instrument lookup) by reporting;
-`read_source_fx_rates` (one dataset's rates of the euro),
-`read_dataset_ages` (the Open Meridian folder's dataset ages) and
-`read_fx_comparison` (the Open Meridian folder's comparison across sources) by
-signal. Each answers what its widget shows, and is refused as its widget is. A
-source's own widgets have no read tool of their own yet.
+`read_dataset_ages` (the Open Meridian folder's dataset ages),
+`read_fx_comparison` (the Open Meridian folder's comparison across sources)
+and one for each kind of source widget by signal: `read_source_latest_prices`,
+`read_source_price_history`, `read_source_rates`, `read_source_rate_history`,
+`read_source_markets` (event contracts) and `read_source_option_chain`. A
+source widget's tool takes the dataset and the instruments, starting on the
+widget's own. Each answers what its widget shows, its rows or its one line,
+and is refused as its widget is.
 
 Workspace's own UI works at widths from 375 px with no sideways scroll.

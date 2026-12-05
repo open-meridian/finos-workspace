@@ -37,6 +37,12 @@ DATASETS = {
         [PRICE, "meridian.v1.Bar", "meridian.v1.Quote", "meridian.v1.Trade"],
         {"USD": "1.1228"},
     ),
+    # A fund's prices, held by the source's own symbol for it.
+    "tiingo:daily": ("tiingo", "Tiingo", [PRICE], {}),
+    # A source of rates by series, held by the publisher's own symbols.
+    "ny-fed:nyfed_rates": ("ny-fed", "Federal Reserve Bank of New York", ["meridian.v1.Rate"], {}),
+    # A source of option series.
+    "tradier:options": ("tradier", "Tradier", ["meridian.v1.ListedSeries", "meridian.v1.Statistic"], {}),
     # A source of rates alone: a curve of three tenors.
     "nyfed:rates": ("nyfed", "New York Fed", ["meridian.v1.Rate"], {}),
     # A source declaring every type a widget reads: it is shown four.
@@ -64,6 +70,17 @@ CASH = {"EUR": "INS-EUR", "USD": "INS-USD", "GBP": "INS-GBP", "JPY": "INS-JPY"}
 #: One equity the master holds, by each of the schemes the lookup reads.
 EQUITY = "INS-ACME"
 EQUITY_IDS = {"figi": "BBG000ACME01", "isin": "US0000ACME07", "ticker": "ACME"}
+
+#: A fund the master holds by its FIGI and by its source's own symbol, not
+#: by a ticker, as the dev master holds VIGIX; and its price there.
+FUND = "INS-VIGIX"
+FUND_IDS = {("figi", "BBG000BRB7Y2", ""), ("symbol", "VIGIX", "tiingo")}
+#: The listed security the master holds by its FIGI, as the dev master holds TQQQ.
+LISTED = ("INS-TQQQ", ("figi", "BBG000QBB0J3", ""))
+#: The rate series the master holds by their publisher's symbols, and their
+#: overnight rates in ny-fed:nyfed_rates.
+SERIES = {("symbol", "EFFR", "nyfed"): ("INS-EFFR", "3.89"), ("symbol", "SOFR", "nyfed"): ("INS-SOFR", "3.93")}
+FUND_PRICES = {"tiingo:daily": "248.60"}
 
 #: The master's reads, which a stand-in told to can make wait.
 MASTER = {"ResolveIdentifier", "ResolveInstrument"}
@@ -116,6 +133,8 @@ class Sidecar(Recorder):
         self.read: list[str] = []
         #: The datasets each ListPrices named, by name; empty for none.
         self.asked_sources: list[list[str]] = []
+        #: Each identifier the master was asked for: scheme, value, source.
+        self.identifiers: list[tuple[str, str, str]] = []
 
     def _operations(self) -> Any:
         return _Named()
@@ -156,6 +175,14 @@ class Sidecar(Recorder):
             )
         if method == "ResolveIdentifier":
             code = params.identifiers[0].value
+            asked = (params.identifiers[0].scheme, code, params.identifiers[0].source)
+            self.identifiers.append(asked)
+            if asked in FUND_IDS:
+                return ops.ResolveIdentifierResult(found=True, instrument_id=FUND)
+            if asked == LISTED[1]:
+                return ops.ResolveIdentifierResult(found=True, instrument_id=LISTED[0])
+            if asked in SERIES:
+                return ops.ResolveIdentifierResult(found=True, instrument_id=SERIES[asked][0])
             if params.identifiers[0].scheme == "iso4217" and code in CASH:
                 return ops.ResolveIdentifierResult(found=True, instrument_id=CASH[code])
             if EQUITY_IDS.get(params.identifiers[0].scheme) == code:
@@ -196,6 +223,26 @@ class Sidecar(Recorder):
             if dataset in NOT_PRICED:
                 return ops.ListPricesResult(
                     unanswered=[ops.Unanswered(dataset=dataset, reason=cast(Any, NOT_PRICED[dataset]))]
+                )
+            subject = params.subjects[0].entity_id if params.subjects else ""
+            if dataset in FUND_PRICES:
+                held = subject == FUND
+                return ops.ListPricesResult(
+                    prices=[
+                        ops.Price(
+                            meta=ops.ObservationMeta(
+                                subjects=[ops.SubjectRef(entity_id=FUND)],
+                                source=ops.Source(dataset=dataset),
+                                valid_from_ns=DAY_NS,
+                                business_date="2025-11-20",
+                            ),
+                            kind=ops.PRICE_KIND_CLOSE,
+                            price=ops.Money(amount=wire(FUND_PRICES[dataset]), instrument_id=CASH["USD"]),
+                        )
+                    ]
+                    if held
+                    else [],
+                    unanswered=[] if held else [ops.Unanswered(dataset=dataset, reason=ops.UNANSWERED_REASON_NOT_COVERED)],
                 )
             if dataset == DATASET and not self.entitled:
                 return ops.ListPricesResult(
@@ -259,6 +306,22 @@ class Sidecar(Recorder):
         if method == "ListTrades":
             trades = [ops.Trade(meta=meta(2), price=usd("1.1228"), quantity=wire("250"))] if held else []
             return ops.ListTradesResult(trades=trades)
+        if method == "ListRates" and dataset == "ny-fed:nyfed_rates":
+            held = {series: rate for series, rate in SERIES.values()}
+            return ops.ListRatesResult(
+                rates=[
+                    ops.Rate(
+                        meta=ops.ObservationMeta(
+                            subjects=[each], source=ops.Source(dataset=dataset),
+                            valid_from_ns=DAY_NS, business_date="2025-11-20",
+                        ),
+                        kind=ops.RATE_KIND_FIXING,
+                        value=ops.UnitValue(value=wire(held[each.entity_id])),
+                    )
+                    for each in params.subjects
+                    if each.entity_id in held
+                ]
+            )
         if method == "ListRates":
             rates = [
                 ops.Rate(meta=meta(1), kind=ops.RATE_KIND_PAR_YIELD,

@@ -52,6 +52,11 @@ import { useShallowBackendConnectorStore } from "~/lib/state/backendConnector";
 import { useShallowUserAppsStore } from "~/lib/state/userApps";
 import { cn } from "~/lib/utils";
 
+// Open Meridian's build (VITE_OPEN_MERIDIAN=true): the plugin decides the
+// sources, and each source's app filters by source, so the page offers no
+// filter by backend.
+const OPEN_MERIDIAN = import.meta.env.VITE_OPEN_MERIDIAN === "true";
+
 const FILTER_OPTIONS: FilterOption[] = [
   { label: "All Apps", value: "all" },
   { label: "My Apps", value: "user" },
@@ -220,7 +225,7 @@ function MyAppsTab() {
   }, [apiSources, selectedBackends, handleSetOptions]);
 
   const backendFilterText = useMemo(() => {
-    if (selectedBackends === null) return "All Backends";
+    if (selectedBackends === null) return OPEN_MERIDIAN ? "" : "All Backends";
     if (selectedBackends.length === 0) return "No Backends";
     if (selectedBackends.length === 1) {
       const backend = apiSources.find((s) => s.id === selectedBackends[0]);
@@ -359,95 +364,97 @@ function MyAppsTab() {
               }
             }}
           />
-          <PopoverRoot
-            open={state.backendDropdownOpen}
-            onOpenChange={handleBackendDropdownChange}
-          >
-            <PopoverTrigger asChild={true}>
-              <button
-                type="button"
-                className={cn(SelectTriggerVariants({ size: "sm" }), "h-8 w-auto")}
-              >
-                <span className="truncate text-left">{backendFilterText}</span>
-                <Icon
-                  id="chevron-down"
-                  className="size-4 text-light-600 dark:text-light-400"
-                />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="w-[230px] p-2">
-              <div className="mb-2">
-                <Input
-                  ref={backendInputRef}
-                  size="sm"
-                  placeholder="Search for backends"
-                  prefix={<Icon id="search" className="size-3.5" />}
-                  defaultValue={state.backendSearch}
-                  onChange={(backendSearch: string) => {
-                    dispatch({ backendSearch });
-                    if (backendInputRef.current) {
-                      backendInputRef.current.value = backendSearch;
-                    }
-                  }}
-                  className="h-8 [&_input]:h-8"
-                />
-              </div>
-              <div className="flex flex-col gap-1 max-h-[250px] overflow-y-auto">
-                {!state.backendSearch && (
-                  <>
+          {!OPEN_MERIDIAN && (
+            <PopoverRoot
+              open={state.backendDropdownOpen}
+              onOpenChange={handleBackendDropdownChange}
+            >
+              <PopoverTrigger asChild={true}>
+                <button
+                  type="button"
+                  className={cn(SelectTriggerVariants({ size: "sm" }), "h-8 w-auto")}
+                >
+                  <span className="truncate text-left">{backendFilterText}</span>
+                  <Icon
+                    id="chevron-down"
+                    className="size-4 text-light-600 dark:text-light-400"
+                  />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-[230px] p-2">
+                <div className="mb-2">
+                  <Input
+                    ref={backendInputRef}
+                    size="sm"
+                    placeholder="Search for backends"
+                    prefix={<Icon id="search" className="size-3.5" />}
+                    defaultValue={state.backendSearch}
+                    onChange={(backendSearch: string) => {
+                      dispatch({ backendSearch });
+                      if (backendInputRef.current) {
+                        backendInputRef.current.value = backendSearch;
+                      }
+                    }}
+                    className="h-8 [&_input]:h-8"
+                  />
+                </div>
+                <div className="flex flex-col gap-1 max-h-[250px] overflow-y-auto">
+                  {!state.backendSearch && (
+                    <>
+                      <label
+                        className="flex items-center gap-2 px-2 py-1.5 rounded-sm cursor-pointer
+                                body-xs-regular hover:bg-general-bg-primary-hover"
+                      >
+                        <Checkbox
+                          checked={
+                            allBackendsSelected
+                              ? true
+                              : noneBackendsSelected
+                                ? false
+                                : "indeterminate"
+                          }
+                          onCheckedChange={() => handleSelectAllBackends()}
+                        />
+                        <span>Select All</span>
+                      </label>
+                      {backendOptions.length > 0 && (
+                        <div className="my-1 border-b border-general-border-secondary" />
+                      )}
+                    </>
+                  )}
+                  {filteredBackendOptions.map((backend) => (
                     <label
+                      key={backend.value}
                       className="flex items-center gap-2 px-2 py-1.5 rounded-sm cursor-pointer
                               body-xs-regular hover:bg-general-bg-primary-hover"
                     >
                       <Checkbox
                         checked={
-                          allBackendsSelected
+                          selectedBackends === null
                             ? true
-                            : noneBackendsSelected
-                              ? false
-                              : "indeterminate"
+                            : selectedBackends.includes(backend.value)
                         }
-                        onCheckedChange={() => handleSelectAllBackends()}
+                        onCheckedChange={(checked) =>
+                          handleBackendSelect(backend.value, checked as boolean)
+                        }
                       />
-                      <span>Select All</span>
+                      <span className="truncate">{backend.label}</span>
                     </label>
-                    {backendOptions.length > 0 && (
-                      <div className="my-1 border-b border-general-border-secondary" />
-                    )}
-                  </>
-                )}
-                {filteredBackendOptions.map((backend) => (
-                  <label
-                    key={backend.value}
-                    className="flex items-center gap-2 px-2 py-1.5 rounded-sm cursor-pointer
-                            body-xs-regular hover:bg-general-bg-primary-hover"
-                  >
-                    <Checkbox
-                      checked={
-                        selectedBackends === null
-                          ? true
-                          : selectedBackends.includes(backend.value)
-                      }
-                      onCheckedChange={(checked) =>
-                        handleBackendSelect(backend.value, checked as boolean)
-                      }
-                    />
-                    <span className="truncate">{backend.label}</span>
-                  </label>
-                ))}
-                {backendOptions.length === 0 && (
-                  <div className="px-2 py-1.5 text-light-500 dark:text-dark-200 body-xs-regular">
-                    No backends connected
-                  </div>
-                )}
-                {backendOptions.length > 0 && filteredBackendOptions.length === 0 && (
-                  <div className="px-2 py-1.5 text-light-500 dark:text-dark-200 body-xs-regular">
-                    No backends match your search
-                  </div>
-                )}
-              </div>
-            </PopoverContent>
-          </PopoverRoot>
+                  ))}
+                  {backendOptions.length === 0 && (
+                    <div className="px-2 py-1.5 text-light-500 dark:text-dark-200 body-xs-regular">
+                      No backends connected
+                    </div>
+                  )}
+                  {backendOptions.length > 0 && filteredBackendOptions.length === 0 && (
+                    <div className="px-2 py-1.5 text-light-500 dark:text-dark-200 body-xs-regular">
+                      No backends match your search
+                    </div>
+                  )}
+                </div>
+              </PopoverContent>
+            </PopoverRoot>
+          )}
           <TabPageFilterGroup>
             <Select
               options={state.filterOptions}

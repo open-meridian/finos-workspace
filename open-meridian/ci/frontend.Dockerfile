@@ -30,6 +30,10 @@ RUN left=$(ls dist | grep -E '^(login|resetPassword|2fa|aiLibrary|LayoutAdmin|Co
 # a connection or a file is left in any chunk.
 RUN left=$(grep -rlF 'Add Data' dist --include='*.js' || true); \
     if [ -n "$left" ]; then echo "frontend: the build still offers Add Data in $left" >&2; exit 1; fi
+# The plugin decides the sources, and each source's app filters by source: the
+# Apps page offers no filter by backend.
+RUN left=$(grep -rlF 'All Backends' dist --include='*.js' || true); \
+    if [ -n "$left" ]; then echo "frontend: the build still offers All Backends in $left" >&2; exit 1; fi
 # The notices open with upstream's own licence and notice, at the root.
 COPY LICENSE NOTICE /src/
 COPY open-meridian/ci/notices.mjs /src/open-meridian/ci/notices.mjs

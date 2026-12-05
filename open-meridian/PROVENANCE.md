@@ -57,13 +57,16 @@ account controls are removed from the fork's front end whole.
 - `frontend/src/components/DataConnectors/MyWidgetsTab.tsx`,
   `frontend/src/components/Apps/ManageAppsDialog.tsx`,
   `frontend/src/components/LayoutAuth/OuterComponents.tsx`,
-  `frontend/src/components/LayoutAuth/Search/SearchDialog.tsx` and
+  `frontend/src/components/LayoutAuth/Search/SearchDialog.tsx`,
+  `frontend/src/components/LayoutAuth/AppCard/AppCard.tsx`,
+  `frontend/src/routes/Apps.tsx` and
   `frontend/src/lib/state/access.ts`: with the same flag, no connection's
   address is drawn (beside a folder, as a widget's description or on an app),
   and no control adds, checks or removes a connection: no Add Data, no
-  per-backend checkbox or delete, no add-connection dialog, no data tab in
-  search, and `canAddConnections` is false. The Widgets Library lists the
-  sources with no "Backend Widgets" heading. The plugin decides the
+  per-backend checkbox or delete, no Delete Backend on an app's card, no
+  add-connection dialog, no data tab in search, and `canAddConnections` is
+  false. The Widgets Library lists the sources with no "Backend Widgets"
+  heading, and the Apps page has no filter by backend. The plugin decides the
   connections; their `.invalid` addresses stay inside, never shown.
 - `frontend/src/lib/runtimeConfigSchema.ts`: the flag is listed among the
   build variables, with what it does, as upstream lists each one its code reads.
