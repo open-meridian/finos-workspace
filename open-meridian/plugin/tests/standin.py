@@ -21,7 +21,9 @@ PRICE = "meridian.v1.Price"
 DATASETS = {
     DATASET: ("ecb", "European Central Bank", [PRICE], {"USD": "1.1225", "GBP": "0.8712", "JPY": "171.43"}),
     "oanda:daily": ("oanda", "OANDA", [PRICE], {"USD": "1.1231"}),
-    "fred:fred_public": ("fred", "Federal Reserve Bank of St. Louis", ["meridian.v1.Rate"], {}),
+    # FRED names each series' publisher as its vendor, and itself as the
+    # aggregator.
+    "fred:fred_public": ("fred", "Each series' publisher, as FRED states it", ["meridian.v1.Rate"], {}),
     # An equities dataset: it records prices, but holds no rate of the euro.
     "alpaca:daily": ("alpaca", "Alpaca", [PRICE], {}),
     # A dataset whose source states nothing for the euro.
@@ -29,6 +31,8 @@ DATASETS = {
     # A dataset of rates that never answers in time.
     "late:daily": ("late", "Late Rates", [PRICE], {"USD": "1.1230"}),
 }
+#: The aggregator a dataset declares, where it declares one.
+AGGREGATORS = {"fred:fred_public": "FRED"}
 #: What a dataset answers ListPrices with instead of prices: the lake's
 #: reason, or "slow" for no answer at all.
 NOT_PRICED = {
@@ -114,7 +118,12 @@ class Sidecar(Recorder):
                         dataset=name,
                         instance=DATASETS[name][0],
                         vendor=DATASETS[name][1],
-                        declaration=ops.DatasetDeclaration(vendor=DATASETS[name][1], data_types=DATASETS[name][2]),
+                        aggregator=AGGREGATORS.get(name, ""),
+                        declaration=ops.DatasetDeclaration(
+                            vendor=DATASETS[name][1],
+                            aggregator=AGGREGATORS.get(name, ""),
+                            data_types=DATASETS[name][2],
+                        ),
                         liveness=[ops.DatasetLiveness(dataset=name, alive_at_ns=self.alive_ns)]
                         if self.alive_ns
                         else [],

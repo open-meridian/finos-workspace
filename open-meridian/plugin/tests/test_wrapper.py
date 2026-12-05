@@ -407,12 +407,21 @@ def test_each_data_plugin_listed_has_a_group_named_by_its_vendor() -> None:
         },
         "OANDA": {"fx_rates_table__oanda_daily", "fx_rates_chart__oanda_daily", "dataset_ages__oanda"},
         # A source recording no prices has no rates widget: its datasets only.
-        "Federal Reserve Bank of St. Louis": {"dataset_ages__fred"},
+        "FRED": {"dataset_ages__fred"},
         # The Open Meridian group is the deployment's own view: the rates at
         # its source priority, and the master; and the comparison across
         # the sources.
         "Open Meridian": {"fx_rates_table", "fx_rates_chart", "instrument_lookup", "fx_comparison"},
     }
+
+
+def test_a_source_is_named_by_its_aggregator_where_its_datasets_declare_one() -> None:
+    # FRED declares each series' publisher as its vendor, and itself as the
+    # aggregator: its app is FRED's, not that sentence.
+    c, _ = client(Sidecar(others=("fred:fred_public",)))
+    names = {each["category"] for each in catalogue(c).values()}
+    assert "FRED" in names
+    assert "Each series' publisher, as FRED states it" not in names
 
 
 def test_a_source_with_no_dataset_listed_has_no_group() -> None:
@@ -539,7 +548,7 @@ def test_with_three_sources_listed_both_roles_are_listed_four_connections() -> N
     c, _ = client(Sidecar(others=THREE))
     listed = connections(c)
     assert [each["name"] for each in listed] == [
-        "European Central Bank", "Federal Reserve Bank of St. Louis", "OANDA", "Open Meridian",
+        "European Central Bank", "FRED", "OANDA", "Open Meridian",
     ]
     assert len({each["id"] for each in listed}) == 4
     # No request leaves the process: no address names a host that resolves.
@@ -548,7 +557,7 @@ def test_with_three_sources_listed_both_roles_are_listed_four_connections() -> N
     assert folders == {
         "European Central Bank": {"fx_rates_table__ecb_ecb_fx", "fx_rates_chart__ecb_ecb_fx", "dataset_ages__ecb"},
         "OANDA": {"fx_rates_table__oanda_daily", "fx_rates_chart__oanda_daily", "dataset_ages__oanda"},
-        "Federal Reserve Bank of St. Louis": {"dataset_ages__fred"},
+        "FRED": {"dataset_ages__fred"},
         "Open Meridian": {"fx_rates_table", "fx_rates_chart", "instrument_lookup", "fx_comparison"},
     }
 
@@ -567,7 +576,7 @@ def test_holding_only_reporting_one_connection_is_listed_with_the_reporting_widg
 def test_holding_only_signal_the_open_meridian_folder_holds_the_comparison_alone() -> None:
     c, _ = client(Sidecar(others=THREE))
     listed = {each["name"]: each for each in connections(c, roles=["signal"])}
-    assert set(listed) == {"European Central Bank", "Federal Reserve Bank of St. Louis", "OANDA", "Open Meridian"}
+    assert set(listed) == {"European Central Bank", "FRED", "OANDA", "Open Meridian"}
     served = json.loads(ask(c, listed["Open Meridian"], "widgets.json", roles=["signal"]).body)
     assert set(served) == {"fx_comparison"}
 
@@ -593,7 +602,7 @@ def test_a_source_that_stops_being_listed_or_entitled_drops_its_connection_and_a
     c, _ = client(Sidecar(entitled=False, others=("oanda:daily",)))
     assert "European Central Bank" not in [each["name"] for each in connections(c)]
     c, _ = client(Sidecar(others=THREE))
-    assert "Federal Reserve Bank of St. Louis" in [each["name"] for each in connections(c)]
+    assert "FRED" in [each["name"] for each in connections(c)]
 
 
 def test_apps_json_answers_one_app_per_folder_the_caller_can_see() -> None:
