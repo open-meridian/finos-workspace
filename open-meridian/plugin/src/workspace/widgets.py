@@ -30,6 +30,7 @@ themselves, numbers are numbers and times are ISO 8601.
 
 from __future__ import annotations
 
+import base64
 import html
 import json
 import math
@@ -91,7 +92,7 @@ LOOKUP: dict[str, Any] = {
 
 COMPARISON: dict[str, Any] = {
     "name": "FX reference rates compared across sources",
-    "description": "For each pair two or more sources quote: each source's latest rate with its time, the highest and the lowest, the spread between them in basis points, and the median",
+    "description": "For each pair two or more sources quote: each source's latest rate with its time, the highest and the lowest, the spread between them in basis points of the median, and the median",
     "category": CATEGORY,
     "subCategory": "FX",
     "type": "html",
@@ -148,8 +149,23 @@ def serves(caller: meridian.Caller, role: str) -> bool:
     return caller.level_for(role) in SERVED
 
 
+#: An instance its own host name already: its address is the instance.
+_PLAIN = re.compile(r"[0-9a-z]+(?:-[0-9a-z]+)*")
+
+
 def _host(instance: str) -> str:
-    return re.sub(r"[^0-9a-z]+", "-", instance.lower()).strip("-") or "source"
+    """The host of an instance's address, one to one with the instance: the
+    instance itself where it is a host name already, else its name folded to
+    a host name, then `--` and the whole instance in base 32, which no plain
+    instance holds; a label past 63 characters goes on in the next."""
+    if not instance:
+        return "source"
+    if _PLAIN.fullmatch(instance):
+        return instance
+    folded = re.sub(r"[^0-9a-z]+", "-", instance.lower()).strip("-")[:20].rstrip("-") or "source"
+    code = base64.b32encode(instance.encode()).decode().rstrip("=").lower()
+    label = f"{folded}--{code}"
+    return ".".join(label[at:at + 63] for at in range(0, len(label), 63))
 
 
 @dataclass(frozen=True)
@@ -572,6 +588,7 @@ async def fx_comparison(lake: Lake, query: dict[str, str], _: str = "") -> tuple
     each = [
         ("pair", "Pair"),
         ("source", "Source"),
+        ("dataset", "Dataset"),
         ("rate", "Rate"),
         ("quoted", "As quoted"),
         ("business_date", "Business date"),
@@ -579,7 +596,8 @@ async def fx_comparison(lake: Lake, query: dict[str, str], _: str = "") -> tuple
     ]
     said = (
         "<p class='muted' data-source>Each pair two or more sources quote, each read by name; "
-        "a rate quoted the other way round is inverted and says so.</p>"
+        "a rate quoted the other way round is inverted and says so. "
+        "Spread (bp) is the spread between the highest and the lowest rate, in basis points of the median.</p>"
     )
     return _html(_page(theme, said + _table(summary, pairs) + _table(each, rows) + missed))
 

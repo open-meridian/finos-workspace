@@ -21,8 +21,9 @@ whoever holds read or write on that role:
   its latest reference rates, read from its dataset alone and naming it,
   and the ages of its datasets. In the Open Meridian folder, signal also
   serves the comparison: each source's latest rate of each pair two or more
-  sources quote, side by side, with the highest, the lowest, the median and
-  the spread in basis points.
+  sources quote, side by side and each naming its dataset, with the highest,
+  the lowest, the median and the spread between the highest and the lowest in
+  basis points of the median.
 - **reporting**, the deployment's own view, in the Open Meridian folder: the
   latest reference rates as the deployment's sources give them by their
   priority, naming no source, and the instrument lookup in the master.

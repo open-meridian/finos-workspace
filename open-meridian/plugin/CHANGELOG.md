@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The comparison and `read_fx_comparison` name each row's dataset, and say the spread is in basis points of the median.
+- Two sources whose instances differ only in punctuation or case each get their own connection and address.
 - The Workspace offers no 2FA, account deletion or log out of its own: the deployment admin manages access and sign-in.
 - Clear All Dashboards reloads the Workspace instead of signing out.
 - The dataset ages show each dataset's valid rows, as the lake counts them, and say where no liveness is recorded.
