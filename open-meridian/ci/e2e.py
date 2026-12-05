@@ -276,7 +276,11 @@ def open_workspace(page: Page, name: str = ECB_APP) -> None:
     until("the workspace's page shown in its area", 180, shown)
     app = until("Workspace's Apps page", 120, lambda: next(
         (f for f in page.frames if f.url.startswith(PLUGIN) and "/app" in f.url), None), every=2)
-    app.get_by_text(name, exact=True).first.click(timeout=60_000)
+    # Each card is tagged with its connection's name first, which is the
+    # app's own name here, and the tag does not open the app: the card's
+    # name is clicked.
+    names = app.locator("div[role=button] div.font-bold")
+    names.filter(has_text=re.compile("^" + re.escape(name) + "$")).first.click(timeout=60_000)
 
 
 def widget_texts(page: Page, marker: str) -> list[str]:

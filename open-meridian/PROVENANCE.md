@@ -53,6 +53,8 @@ account controls are removed from the fork's front end whole.
   access, and the agent surface is off.
 - `frontend/src/components/LayoutAuth/AuthSidebar.tsx`: with the same flag,
   the sidebar's link to the AI library is left out.
+- `frontend/src/lib/runtimeConfigSchema.ts`: the flag is listed among the
+  build variables, with what it does, as upstream lists each one its code reads.
 - `frontend/src/routes/settings.tsx`, `frontend/src/components/Settings/SecurityTab.tsx`
   (removed), `frontend/src/components/Settings/AdvancedTab.tsx` and
   `frontend/src/components/LayoutAuth/HamburgerMenu.tsx`: no Security tab, no

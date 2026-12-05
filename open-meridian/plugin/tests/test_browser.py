@@ -13,6 +13,7 @@ to $BROWSER_SHOTS when it is set.
 from __future__ import annotations
 
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -61,10 +62,18 @@ def serve(entitled: bool):
     raise RuntimeError("the wrapper did not start")
 
 
-def open_dashboard(page, base: str) -> None:
+def app_card(where, name: str):
+    """The name on the Apps page's card of the app `name`. Each card is
+    tagged with its connection's name first, which is the app's own name
+    here, and the tag does not open the app."""
+    names = where.locator("div[role=button] div.font-bold")
+    return names.filter(has_text=re.compile("^" + re.escape(name) + "$")).first
+
+
+def open_dashboard(page, base: str, name: str = "European Central Bank") -> None:
     page.goto(base + "/")
     page.wait_for_url("**/app", timeout=30_000)
-    page.get_by_text("European Central Bank", exact=True).first.click(timeout=30_000)
+    app_card(page, name).click(timeout=30_000)
     page.wait_for_selector("iframe", timeout=30_000)
 
 
@@ -143,7 +152,9 @@ def test_with_the_entitlement_withdrawn_the_rates_show_the_refusal() -> None:
         with playwright.sync_playwright() as p:
             browser = p.chromium.launch()
             page = browser.new_page(viewport={"width": 1280, "height": 900})
-            open_dashboard(page, base)
+            # The ECB's app goes with its entitlement; the Open Meridian
+            # app's rates, which read it, say why they cannot.
+            open_dashboard(page, base, "Open Meridian")
             text = frame_text(page, "Refused")
             assert "not entitled to ecb:ecb_fx" in text
             browser.close()
