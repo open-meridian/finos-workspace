@@ -99,27 +99,48 @@ def pick(source: Source) -> list[tuple[Kind, Listed]]:
     return out
 
 
-#: The instruments a source's widgets start on, by a word in its instance or
-#: name: a person changes them in each widget's parameter.
-DEFAULTS: tuple[tuple[tuple[str, ...], dict[str, str]], ...] = (
-    (("fed_board", "fed-board", "federal reserve board"), {"Price": "USD, EUR", "Rate": "symbol:EFFR@nyfed"}),
-    (("ecb", "oanda", "truefx"), {"Price": "EUR", "History": "EUR/USD"}),
-    (("nyfed", "new york", "fred"), {"Rate": "symbol:EFFR@nyfed"}),
-    (("alpaca", "tiingo", "tradier"), {"Price": "AAPL, MSFT", "Option": "AAPL"}),
-)
+#: The instruments each dataset's widgets start on, by dataset and widget
+#: kind: a person changes them in each widget's parameter, and a dataset with
+#: none here starts empty. These are the instruments the dev deployment's
+#: master holds; a firm's deployment sets its own.
+DEFAULTS: dict[tuple[str, str], str] = {
+    ("tiingo:daily", LATEST.key): "symbol:VIGIX@tiingo",
+    ("tiingo:daily", HISTORY.key): "symbol:VIGIX@tiingo",
+    ("ecb:ecb_fx", LATEST.key): "EUR",
+    ("ecb:ecb_fx", HISTORY.key): "EUR/USD",
+    ("ecb:ecb_estr", RATES.key): "symbol:ESTR@ecb",
+    ("ecb:ecb_estr", RATE_HISTORY.key): "symbol:ESTR@ecb",
+    ("fed-board:daily", LATEST.key): "USD, EUR",
+    ("fed-board:daily", HISTORY.key): "EUR/USD",
+    ("fed-board:fed_h15", RATES.key): "symbol:EFFR@nyfed, symbol:Treasury bills secondary market@frb",
+    ("fed-board:fed_h15", RATE_HISTORY.key): "symbol:EFFR@nyfed",
+    ("fred:fred_cited", RATES.key): "symbol:EFFR@nyfed",
+    ("fred:fred_cited", RATE_HISTORY.key): "symbol:EFFR@nyfed",
+    ("ny-fed:nyfed_rates", RATES.key): "symbol:EFFR@nyfed, symbol:SOFR@nyfed",
+    ("ny-fed:nyfed_rates", RATE_HISTORY.key): "symbol:EFFR@nyfed",
+    ("us-treasury:ust_bills", RATES.key): "symbol:Daily Treasury Bill Rates@ustreasury",
+    ("us-treasury:ust_bills", RATE_HISTORY.key): "symbol:Daily Treasury Bill Rates@ustreasury",
+    ("oanda:daily", LATEST.key): "EUR",
+    ("oanda:daily", HISTORY.key): "EUR/USD",
+    ("truefx:daily", LATEST.key): "EUR",
+    ("truefx:daily", HISTORY.key): "EUR/USD",
+    ("kraken:daily", LATEST.key): "EUR, USD",
+    ("kraken:daily", HISTORY.key): "EUR/USD",
+    # TQQQ, the one listed security the dev master holds, by its FIGI.
+    **{
+        (dataset, kind.key): "BBG000QBB0J3"
+        for dataset in ("alpaca:daily", "tradier:daily", "tradier:options")
+        for kind in ORDER
+    },
+    ("pyth:rates", RATES.key): "symbol:Daily Treasury Par Yield Curve Rates@ustreasury",
+    ("pyth:rates", RATE_HISTORY.key): "symbol:Daily Treasury Par Yield Curve Rates@ustreasury",
+}
 
 
-def default_instruments(source: Source, kind: Kind) -> str:
-    said = f"{source.instance} {source.name}".lower()
-    for words, values in DEFAULTS:
-        if any(word in said for word in words):
-            if kind is CHAIN:
-                return values.get("Option", "")
-            if kind is HISTORY and "History" in values:
-                return values["History"]
-            text = values.get("Rate" if kind.types & {"Rate"} else "Price", "")
-            return text.split(",")[0].strip() if kind.one else text
-    return ""
+def default_instruments(dataset: str, kind: Kind) -> str:
+    """The instruments a widget of `kind` reading `dataset` starts on; empty
+    where there are none."""
+    return DEFAULTS.get((dataset, kind.key), "")
 
 
 def descriptors(source: Source) -> dict[str, dict[str, Any]]:
@@ -146,7 +167,7 @@ def descriptors(source: Source) -> dict[str, dict[str, Any]]:
                         "or scheme:value@source"
                         + ("" if kind.one else "; several separated by commas")
                     ),
-                    "value": default_instruments(source, kind),
+                    "value": default_instruments(dataset.dataset, kind),
                 }
             ],
         }
@@ -317,7 +338,7 @@ async def _chosen(lake: Lake, held: Listed, kind: Kind, text: str | None) -> lis
     default."""
     dataset, one = held.dataset, kind.one
     if text is None:
-        text = default_instruments(Source(held.instance, held.named, (held,)), kind)
+        text = default_instruments(dataset, kind)
     if not text.strip():
         raise Empty(f"Name an instrument in this widget's parameter to read {dataset}.")
     chosen, missing = await subjects(lake, text)

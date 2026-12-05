@@ -7,6 +7,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent))
 
 from standin import Sidecar  # noqa: E402
@@ -112,3 +114,72 @@ def test_dataset_ages_is_one_widget_in_the_open_meridian_app_with_a_source_filte
     assert {row["dataset"] for row in every} == {"ecb:ecb_fx", "oanda:daily"}
     one = json.loads(widget(c, "dataset_ages", "&source=oanda&raw=true").body)
     assert [row["dataset"] for row in one] == ["oanda:daily"]
+
+
+# The instruments each dataset's widgets start on.
+
+#: The instruments each dataset's widgets start on, as the dev deployment's
+#: master holds them: (dataset, widget kind, its default).
+DEV_DEFAULTS = [
+    ("tiingo:daily", "latest_prices", "symbol:VIGIX@tiingo"),
+    ("tiingo:daily", "price_history", "symbol:VIGIX@tiingo"),
+    ("ecb:ecb_fx", "latest_prices", "EUR"),
+    ("ecb:ecb_fx", "price_history", "EUR/USD"),
+    ("ecb:ecb_estr", "rates", "symbol:ESTR@ecb"),
+    ("ecb:ecb_estr", "rate_history", "symbol:ESTR@ecb"),
+    ("fed-board:daily", "latest_prices", "USD, EUR"),
+    ("fed-board:daily", "price_history", "EUR/USD"),
+    ("fed-board:fed_h15", "rates", "symbol:EFFR@nyfed, symbol:Treasury bills secondary market@frb"),
+    ("fed-board:fed_h15", "rate_history", "symbol:EFFR@nyfed"),
+    ("fred:fred_cited", "rates", "symbol:EFFR@nyfed"),
+    ("fred:fred_cited", "rate_history", "symbol:EFFR@nyfed"),
+    ("ny-fed:nyfed_rates", "rates", "symbol:EFFR@nyfed, symbol:SOFR@nyfed"),
+    ("ny-fed:nyfed_rates", "rate_history", "symbol:EFFR@nyfed"),
+    ("us-treasury:ust_bills", "rates", "symbol:Daily Treasury Bill Rates@ustreasury"),
+    ("us-treasury:ust_bills", "rate_history", "symbol:Daily Treasury Bill Rates@ustreasury"),
+    ("oanda:daily", "latest_prices", "EUR"),
+    ("oanda:daily", "price_history", "EUR/USD"),
+    ("truefx:daily", "latest_prices", "EUR"),
+    ("truefx:daily", "price_history", "EUR/USD"),
+    ("kraken:daily", "latest_prices", "EUR, USD"),
+    ("kraken:daily", "price_history", "EUR/USD"),
+    ("alpaca:daily", "latest_prices", "BBG000QBB0J3"),
+    ("alpaca:daily", "price_history", "BBG000QBB0J3"),
+    ("tradier:daily", "latest_prices", "BBG000QBB0J3"),
+    ("tradier:daily", "price_history", "BBG000QBB0J3"),
+    ("tradier:options", "option_chain", "BBG000QBB0J3"),
+    ("pyth:rates", "rates", "symbol:Daily Treasury Par Yield Curve Rates@ustreasury"),
+    ("pyth:rates", "rate_history", "symbol:Daily Treasury Par Yield Curve Rates@ustreasury"),
+]
+
+#: The types a dataset declares for a widget of each kind to be picked.
+TYPES_OF = {
+    "latest_prices": ("meridian.v1.Price",),
+    "price_history": ("meridian.v1.Price",),
+    "rates": ("meridian.v1.Rate",),
+    "rate_history": ("meridian.v1.Rate",),
+    "option_chain": ("meridian.v1.ListedSeries", "meridian.v1.Statistic"),
+    "markets": ("meridian.v1.Outcome",),
+}
+
+
+def started_on(dataset: str, kind: str) -> str:
+    """The instruments a source's widget of `kind` reading `dataset` starts on."""
+    instance = dataset.partition(":")[0]
+    held = Listed(dataset, instance, instance, True, True, types=TYPES_OF[kind])
+    shown = source_widgets.descriptors(Source(instance, instance, (held,)))
+    return shown[f"{kind}__{source_widgets._slug(dataset)}"]["params"][0]["value"]
+
+
+@pytest.mark.parametrize(("dataset", "kind", "value"), DEV_DEFAULTS)
+def test_each_dataset_s_widget_starts_on_its_default(dataset: str, kind: str, value: str) -> None:
+    assert started_on(dataset, kind) == value
+
+
+@pytest.mark.parametrize(
+    ("dataset", "kind"),
+    [("coinbase:daily", "latest_prices"), ("kalshi:outcomes", "markets"), ("pyth:commodities", "latest_prices"),
+     ("fred:fred_public", "rates"), ("ecb:ecb_fx", "rates")],
+)
+def test_a_dataset_with_no_default_starts_empty_and_keeps_its_note(dataset: str, kind: str) -> None:
+    assert started_on(dataset, kind) == ""
