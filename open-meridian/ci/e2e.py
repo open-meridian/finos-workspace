@@ -312,9 +312,15 @@ def scroll_dashboard(page: Page) -> None:
 
 def rates_row(page: Page) -> str:
     """The ECB's rates table's EUR/USD row, naming its dataset; the chart
-    names the business date too, and has no row."""
+    names the business date too, and has no row. Its time reads HH:MM:SSZ,
+    after its own day where that is not the business date."""
     for text in widget_texts(page, "Business date"):
-        match = re.search(r"EUR/USD\s+([0-9.]+)\s+(\d{4}-\d\d-\d\d)\s+(\S+Z)\s+(" + DATASET + ")", text)
+        match = re.search(
+            r"EUR/USD\s+([0-9.]+)\s+(\d{4}-\d\d-\d\d)\s+((?:\d{4}-\d\d-\d\d )?\d\d:\d\d:\d\dZ)\s+("
+            + DATASET
+            + ")",
+            text,
+        )
         if match:
             return match.group(0)
     return ""
