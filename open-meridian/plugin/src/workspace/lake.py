@@ -155,7 +155,9 @@ class Age:
     alive_at: str
     age_seconds: int | None
     stale_after_seconds: int | None
-    newest_row: str
+    #: The rows of it the lake holds as valid, as its dataset listing counts
+    #: them. The listing states no newest row's time.
+    valid_rows: int
 
 
 @dataclass(frozen=True)
@@ -458,7 +460,7 @@ class Sources(signal_role.Role):
                     alive_at=moment(alive),
                     age_seconds=(now_ns - alive) // NS if alive else None,
                     stale_after_seconds=ref.stale_after_ns // NS if ref.stale_after_ns else None,
-                    newest_row="",
+                    valid_rows=ref.valid_count,
                 )
             )
         return sorted(out, key=lambda age: age.dataset)

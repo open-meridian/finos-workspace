@@ -329,7 +329,7 @@ async def dataset_ages(lake: Lake, query: dict[str, str], instance: str = "") ->
         {
             **row,
             "entitled": "Entitled" if row["entitled"] else "Not entitled",
-            "alive_at": row["alive_at"] or "Not heard yet",
+            "alive_at": row["alive_at"] or "No liveness recorded",
         }
         for row in rows
     ]
@@ -340,6 +340,7 @@ async def dataset_ages(lake: Lake, query: dict[str, str], instance: str = "") ->
         ("alive_at", "Last heard"),
         ("age_seconds", "Age (s)"),
         ("stale_after_seconds", "Stale after (s)"),
+        ("valid_rows", "Valid rows"),
     ]
     return _html(_page(theme, _table(columns, shown)))
 

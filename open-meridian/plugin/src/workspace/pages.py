@@ -407,6 +407,7 @@ async def read_dataset_ages(request: meridian.Request) -> meridian.Response:
         ("entitled", "Entitled"),
         ("alive_at", "Last heard"),
         ("age_seconds", "Age (s)"),
+        ("valid_rows", "Valid rows"),
     ]
     return pages.answer(
         "read.html", AgesRead(datasets=ages), heading="Dataset ages",

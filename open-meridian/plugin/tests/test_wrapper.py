@@ -18,7 +18,7 @@ from meridian.testing import PageClient
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from standin import DATASET, Sidecar  # noqa: E402
+from standin import DATASET, VALID_ROWS, Sidecar  # noqa: E402
 
 from workspace import api, widgets  # noqa: E402
 from workspace.lake import Lake  # noqa: E402
@@ -238,6 +238,18 @@ def test_the_data_age_widget_is_filled() -> None:
     rows = json.loads(widget(c, "dataset_ages", "&raw=true").body)
     assert rows[0]["dataset"] == DATASET and rows[0]["entitled"] is True
     assert rows[0]["alive_at"] == "2025-11-20T00:00:00Z" and rows[0]["age_seconds"] > 0
+
+
+def test_the_data_age_widget_counts_the_rows_the_lake_holds() -> None:
+    # The lake's dataset listing states each dataset's valid rows and, where
+    # its data plugin records it, its liveness; it states no newest row.
+    c, _ = client(Sidecar(alive_ns=0))
+    rows = json.loads(widget(c, "dataset_ages", "&raw=true").body)
+    assert rows[0]["valid_rows"] == VALID_ROWS and "newest_row" not in rows[0]
+    assert rows[0]["alive_at"] == "" and rows[0]["age_seconds"] is None
+    page = widget(c, "dataset_ages").text
+    assert "Valid rows" in page and f">{VALID_ROWS}<" in page
+    assert "No liveness recorded" in page and "Not heard yet" not in page
 
 
 def test_the_lookup_finds_eur_usd_in_the_master() -> None:

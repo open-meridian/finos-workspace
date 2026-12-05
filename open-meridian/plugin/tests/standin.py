@@ -45,6 +45,11 @@ class _Named:
         return name
 
 
+#: The valid rows the lake holds of DATASET, as dev's lake counted them on
+#: 2026-12-01.
+VALID_ROWS = 175
+
+
 class Sidecar(Recorder):
     identity = meridian.Identity("workspace", roles=("reporting", "signal"))
     grants = meridian.Grants()
@@ -97,7 +102,10 @@ class Sidecar(Recorder):
                         instance=DATASETS[name][0],
                         vendor=DATASETS[name][1],
                         declaration=ops.DatasetDeclaration(vendor=DATASETS[name][1], data_types=DATASETS[name][2]),
-                        liveness=[ops.DatasetLiveness(dataset=name, alive_at_ns=self.alive_ns)],
+                        liveness=[ops.DatasetLiveness(dataset=name, alive_at_ns=self.alive_ns)]
+                        if self.alive_ns
+                        else [],
+                        valid_count=VALID_ROWS if name == DATASET else 0,
                     )
                     for name in listed
                 ],

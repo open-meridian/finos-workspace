@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The Workspace offers no 2FA, account deletion or log out of its own: the deployment admin manages access and sign-in.
+- Clear All Dashboards reloads the Workspace instead of signing out.
+- The dataset ages show each dataset's valid rows, as the lake counts them, and say where no liveness is recorded.
+- `read_dataset_ages` answers each dataset's `valid_rows` in place of `newest_row`, which the lake's listing never stated.
+
 ## 0.3.0
 
 - The instrument lookup reads a pair's two codes side by side: a pair takes as long as one code.

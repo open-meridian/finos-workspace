@@ -41,8 +41,9 @@ part in this branch.
 
 ## Upstream files we change
 
-Each change is the least the plugin needs, and builds the same as upstream
-unless `VITE_OPEN_MERIDIAN=true` is set at build time.
+Each change is the least the plugin needs. Those behind the flag build the
+same as upstream unless `VITE_OPEN_MERIDIAN=true` is set at build time; the
+account controls are removed from the fork's front end whole.
 
 - `README.md`: the fork's opening section.
 - `frontend/src/main.tsx`: with `VITE_OPEN_MERIDIAN=true`, the routes of
@@ -52,6 +53,18 @@ unless `VITE_OPEN_MERIDIAN=true` is set at build time.
   access, and the agent surface is off.
 - `frontend/src/components/LayoutAuth/AuthSidebar.tsx`: with the same flag,
   the sidebar's link to the AI library is left out.
+- `frontend/src/routes/settings.tsx`, `frontend/src/components/Settings/SecurityTab.tsx`
+  (removed), `frontend/src/components/Settings/AdvancedTab.tsx` and
+  `frontend/src/components/LayoutAuth/HamburgerMenu.tsx`: no Security tab, no
+  Delete Account and no Log out, since the deployment admin manages access and
+  sign-in in the dashboard; Clear All Dashboards reloads the app
+  (`frontend/src/lib/reloadApp.ts`, added) instead of signing out. Their
+  tests: `frontend/tests/unit/openMeridian/noAccountControls.test.ts` (added),
+  `frontend/tests/unit/components/Settings/AdvancedTab.test.tsx` and
+  `frontend/tests/unit/routes/settings.test.tsx`.
+- `.github/workflows/agent-node.yml`: the `finos-node` image's owner comes
+  from the `FINOS_NODE_OWNER` repository variable, `finos-labs` by default,
+  since this fork publishes none; its tag and digest are upstream's.
 
 ## How the `/app` subset was found
 
