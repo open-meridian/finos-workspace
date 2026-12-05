@@ -10,7 +10,7 @@ each part of what we add comes from, and every upstream file we change.
 |---|---|---|
 | `open-meridian/plugin/` | The plugin: the wrapper that serves Workspace's front end, answers the part of its `/app` API the front end calls, and answers its widgets from the lake through the plugin's sidecar | Written here, on the Open Meridian SDK (`open-meridian==0.37.1`, Apache-2.0) |
 | `open-meridian/RELEASING.md` | How a version of the plugin is released, its setup page in meridian-docs updated with it | Written here |
-| `open-meridian/plugin/src/workspace/apps.json` | The starter dashboard | Written here, in the format of upstream's `docs/reference/schemas/apps-json.mdx` |
+| `open-meridian/plugin/src/workspace/apps.json` | The starter dashboard each folder's app is made from | Written here, in the format of upstream's `docs/reference/schemas/apps-json.mdx` |
 | `open-meridian/plugin/src/workspace/theme.css` | Workspace's accent, status and type mapped onto Open Meridian's UI kit tokens | Written here; the kit is served by the deployment's dashboard |
 | `open-meridian/ci/first_run.py` | First run for the CI deployment, with no platform | open-meridian/opencode@08c9ffe1e349737dbd85ce8d07f231a737ebf0d1 `open-meridian/ci/first_run.py` (written by Open Meridian), with a second person added |
 | `open-meridian/ci/deployment.sh` | A k3d deployment from the released CLI and chart | The same commit's `open-meridian/ci/deployment.sh`, with two dashboard copies and the platform stand-in |
@@ -41,8 +41,9 @@ part in this branch.
 
 ## Upstream files we change
 
-Each change is the least the plugin needs, and builds the same as upstream
-unless `VITE_OPEN_MERIDIAN=true` is set at build time.
+Each change is the least the plugin needs. Those behind the flag build the
+same as upstream unless `VITE_OPEN_MERIDIAN=true` is set at build time; the
+account controls are removed from the fork's front end whole.
 
 - `README.md`: the fork's opening section.
 - `frontend/src/main.tsx`: with `VITE_OPEN_MERIDIAN=true`, the routes of
@@ -52,6 +53,24 @@ unless `VITE_OPEN_MERIDIAN=true` is set at build time.
   access, and the agent surface is off.
 - `frontend/src/components/LayoutAuth/AuthSidebar.tsx`: with the same flag,
   the sidebar's link to the AI library is left out.
+- `frontend/src/lib/runtimeConfigSchema.ts`: the flag is listed among the
+  build variables, with what it does, as upstream lists each one its code reads.
+- `frontend/src/routes/settings.tsx`, `frontend/src/components/Settings/SecurityTab.tsx`
+  (removed), `frontend/src/components/Settings/AdvancedTab.tsx` and
+  `frontend/src/components/LayoutAuth/HamburgerMenu.tsx`: no Security tab, no
+  Delete Account and no Log out, since the deployment admin manages access and
+  sign-in in the dashboard; Clear All Dashboards reloads the app
+  (`frontend/src/lib/reloadApp.ts`, added) instead of signing out. Their
+  tests: `frontend/tests/unit/openMeridian/noAccountControls.test.ts` (added),
+  `frontend/tests/unit/components/Settings/AdvancedTab.test.tsx` and
+  `frontend/tests/unit/routes/settings.test.tsx`.
+- `frontend/src/lib/state/backendConnector.ts`: a connection restored from
+  the browser's storage is checked again on every load, not trusted for thirty
+  minutes, so a backend's new widgets, and a source newly listed, show on a reload. Its test:
+  `frontend/tests/unit/lib/state/backendConnector.cache.test.ts`.
+- `.github/workflows/agent-node.yml`: the `finos-node` image's owner comes
+  from the `FINOS_NODE_OWNER` repository variable, `finos-labs` by default,
+  since this fork publishes none; its tag and digest are upstream's.
 
 ## How the `/app` subset was found
 
@@ -66,4 +85,4 @@ called seven routes of upstream's backend-api's 95 under `/app`:
 `GET /app/widget-plugins/widgets-schema`; and `GET /app/custom-copilot`,
 which is answered 404. The wrapper also answers `POST /app/dash/sync` and
 `POST /app/display-settings` (saved nowhere) and refuses any change to the
-one connection. `open-meridian/plugin/tests/test_wrapper.py` holds the list.
+connections, one for each source and one for Open Meridian. `open-meridian/plugin/tests/test_wrapper.py` holds the list.

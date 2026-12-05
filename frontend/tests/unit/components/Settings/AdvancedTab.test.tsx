@@ -4,38 +4,20 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdvancedTab from "~/components/Settings/AdvancedTab";
 
-const { mockDeleteMe, mockDeleteAllDashboards, mockLogout, mockToastError } =
-  vi.hoisted(() => ({
-    mockDeleteMe: vi.fn(),
-    mockDeleteAllDashboards: vi.fn(),
-    mockLogout: vi.fn(),
-    mockToastError: vi.fn(),
-  }));
-
-vi.mock("~/api/admin.api", () => ({ deleteMe: mockDeleteMe }));
+const { mockDeleteAllDashboards, mockReloadApp, mockToastError } = vi.hoisted(() => ({
+  mockDeleteAllDashboards: vi.fn(),
+  mockReloadApp: vi.fn(),
+  mockToastError: vi.fn(),
+}));
 
 vi.mock("~/api/dashboard.api", () => ({
   deleteAllDashboards: mockDeleteAllDashboards,
 }));
 
-vi.mock("~/lib/state/auth", () => ({
-  useAuthStore: () => ({
-    logout: mockLogout,
-    user: { id: "user-1", email: "user@example.com" },
-  }),
-}));
+vi.mock("~/lib/reloadApp", () => ({ reloadApp: mockReloadApp }));
 
 vi.mock("sonner", () => ({
   toast: { error: mockToastError, success: vi.fn() },
-}));
-
-vi.mock("~/components/AdminUsers/AdminDeleteUserDialog", () => ({
-  default: ({ open, onConfirm }: { open: boolean; onConfirm: () => void }) =>
-    open ? (
-      <button type="button" data-testid="confirm-delete-account" onClick={onConfirm}>
-        Confirm delete
-      </button>
-    ) : null,
 }));
 
 const renderComponent = () =>
@@ -50,45 +32,35 @@ describe("AdvancedTab", () => {
     vi.clearAllMocks();
   });
 
-  describe("Delete Account", () => {
-    it("logs out after the account is deleted successfully", async () => {
-      const user = userEvent.setup();
-      mockDeleteMe.mockResolvedValue(undefined);
-      renderComponent();
+  it("offers no account deletion", () => {
+    renderComponent();
 
-      await user.click(screen.getByRole("button", { name: "Delete Account" }));
-      await user.click(screen.getByTestId("confirm-delete-account"));
-
-      await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
-      expect(mockToastError).not.toHaveBeenCalled();
-    });
-
-    it("shows an error toast and does not log out when account deletion fails", async () => {
-      const user = userEvent.setup();
-      mockDeleteMe.mockRejectedValue(new Error("network error"));
-      renderComponent();
-
-      await user.click(screen.getByRole("button", { name: "Delete Account" }));
-      await user.click(screen.getByTestId("confirm-delete-account"));
-
-      await waitFor(() => expect(mockToastError).toHaveBeenCalled());
-      expect(mockLogout).not.toHaveBeenCalled();
-    });
+    expect(screen.queryByRole("button", { name: /delete account/i })).toBeNull();
+    expect(screen.queryByText(/delete account/i)).toBeNull();
   });
 
   describe("Clear All Dashboards", () => {
-    it("logs out after dashboards are cleared successfully", async () => {
+    it("says nothing about logging in again", () => {
+      renderComponent();
+
+      expect(
+        screen.getByText(/permanently delete all your dashboards/i),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/log ?in/i)).toBeNull();
+    });
+
+    it("reloads the app after the dashboards are cleared", async () => {
       const user = userEvent.setup();
       mockDeleteAllDashboards.mockResolvedValue(undefined);
       renderComponent();
 
       await user.click(screen.getByRole("button", { name: "Clear All Dashboards" }));
 
-      await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(mockReloadApp).toHaveBeenCalledTimes(1));
       expect(mockToastError).not.toHaveBeenCalled();
     });
 
-    it("shows an error toast and does not log out when clearing dashboards fails", async () => {
+    it("shows an error toast and stays when clearing dashboards fails", async () => {
       const user = userEvent.setup();
       mockDeleteAllDashboards.mockRejectedValue(new Error("network error"));
       renderComponent();
@@ -101,7 +73,7 @@ describe("AdvancedTab", () => {
           expect.objectContaining({ description: expect.any(String) }),
         ),
       );
-      expect(mockLogout).not.toHaveBeenCalled();
+      expect(mockReloadApp).not.toHaveBeenCalled();
     });
   });
 });

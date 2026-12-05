@@ -251,6 +251,12 @@ export const BUILD_VARIABLES = {
     default: "false",
     values: ["true", "false"],
   },
+  VITE_OPEN_MERIDIAN: {
+    description:
+      "With true, the app is built to run inside an Open Meridian deployment, which signs people in: the screens of Workspace's own sign-in, password reset, 2FA, admin area and AI library are left out. Only the value true turns it on, and it is fixed when the app is built.",
+    default: "false",
+    values: ["true", "false"],
+  },
   VITE_WL_SHORT_NAME: {
     description:
       "The short name in the manifest of the web app, which is the name under the icon of the installed app. Only the build reads it.",

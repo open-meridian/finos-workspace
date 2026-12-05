@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- The Workspace offers no 2FA, account deletion or log out of its own: the deployment admin manages access and sign-in.
+- Clear All Dashboards reloads the Workspace instead of signing out.
+- The dataset ages show each dataset's valid rows, as the lake counts them, and say where no liveness is recorded.
+- `read_dataset_ages` answers each dataset's `valid_rows` in place of `newest_row`, which the lake's listing never stated.
+- Each source has its own connection, folder and app, named by its vendor; Open Meridian has its own.
+- A source the lake starts or stops listing appears or goes at the next load, with no change to the plugin.
+- New widget in the Open Meridian folder: each source's rate of each pair two or more quote, with the highest, lowest, median and spread.
+- New read tool `read_fx_comparison`, answering what the comparison widget shows.
+- Table rows stay on one line, and each rate's time reads HH:MM:SSZ.
+- A widget asked through another source's connection is refused.
+
 ## 0.3.0
 
 - The instrument lookup reads a pair's two codes side by side: a pair takes as long as one code.

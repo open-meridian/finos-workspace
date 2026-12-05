@@ -611,8 +611,10 @@ export const useBackendConnectorStore = createWithEqualityFn<BackendConnectorSto
           const now = Date.now();
           const keyOf = (source: Source) =>
             validationKey(source, widgetsSchema.$id, pluginVizTypes);
+          // A connection restored from the browser's storage is shown at once but always
+          // checked again, so a backend's new or changed widgets show on a reload.
           const isFresh = (source: Source) =>
-            (source.status === "success" || source.status === "rehydrated") &&
+            source.status === "success" &&
             source.validatedWith === keyOf(source) &&
             now - (source.validatedAt ?? 0) < SOURCE_FRESH_MS;
           const stamp = (source: Source): Source =>

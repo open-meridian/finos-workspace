@@ -16,11 +16,12 @@ first use being the datasets it reads.
 
 Each read the Workspace page shows is also a read tool on the deployment's
 MCP surface, under the same levels (Open and View) and the same role:
-`read_fx_rates` (the Open Meridian group's rates table and chart, at the
+`read_fx_rates` (the Open Meridian folder's rates table and chart, at the
 deployment's source priority) and `read_instrument` (the instrument lookup)
 for `reporting`; `read_source_fx_rates` (one source's rates table and chart,
-each row naming its dataset) and `read_dataset_ages` (one source's dataset
-ages, or every source's) for `signal`. Each reads what its widget reads,
+each row naming its dataset), `read_dataset_ages` (one source's dataset
+ages, or every source's) and `read_fx_comparison` (the Open Meridian
+folder's comparison of the sources' rates) for `signal`. Each reads what its widget reads,
 through the same role class, and is refused as its widget is.
 
 Who is asking is the `Meridian-Caller` header the sidecar forwarded, every
@@ -46,7 +47,7 @@ import meridian
 from meridian.roles import reporting
 from meridian.v1 import sidecar_pb2
 
-from . import api
+from . import api, widgets
 from .lake import Age, Found, Lake, Rate, Refused, Unanswered, now_ns
 
 log = logging.getLogger("workspace")
@@ -302,6 +303,16 @@ class AgesRead:
 
 
 @dataclass(frozen=True)
+class ComparisonRead:
+    """Each source's latest rate of each pair two or more sources quote,
+    beside the pair's highest, lowest, median and spread, as the comparison
+    widget shows them; and each dataset not read, with why."""
+
+    pairs: list[widgets.Compared] = field(default_factory=list)
+    not_read: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
 class LookupAsked:
     """What the instrument lookup is asked."""
 
@@ -407,10 +418,46 @@ async def read_dataset_ages(request: meridian.Request) -> meridian.Response:
         ("entitled", "Entitled"),
         ("alive_at", "Last heard"),
         ("age_seconds", "Age (s)"),
+        ("valid_rows", "Valid rows"),
     ]
     return pages.answer(
         "read.html", AgesRead(datasets=ages), heading="Dataset ages",
         columns=columns, rows=_rows(ages), empty="This workspace is not entitled to any dataset yet.",
+    )
+
+
+@pages.route(
+    f"{TOOLS}/fx-comparison",
+    levels=READ_LEVELS,
+    roles=["signal"],
+    answers=ComparisonRead,
+    name="read_fx_comparison",
+)
+async def read_fx_comparison(request: meridian.Request) -> meridian.Response:
+    """Each source's latest reference rate of each pair two or more sources
+    quote, each read by name, beside the pair's highest, lowest, median and
+    spread in basis points: what the Open Meridian folder's comparison
+    widget on the Workspace page shows."""
+    try:
+        compared, not_read = await widgets.read_comparison(pages.lake)
+    except Refused as why:
+        _refuse(why)
+    columns = [
+        ("pair", "Pair"),
+        ("source", "Source"),
+        ("rate", "Rate"),
+        ("quoted", "As quoted"),
+        ("business_date", "Business date"),
+        ("time", "Time"),
+        ("highest", "Highest"),
+        ("lowest", "Lowest"),
+        ("median", "Median"),
+        ("spread_bp", "Spread (bp)"),
+    ]
+    return pages.answer(
+        "read.html", ComparisonRead(pairs=compared, not_read=not_read),
+        heading="FX reference rates compared across sources", columns=columns, rows=_rows(compared),
+        empty="No pair is quoted by two or more sources yet.",
     )
 
 

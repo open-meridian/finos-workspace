@@ -61,10 +61,6 @@ vi.mock("~/components/Settings/AdvancedTab", () => ({
   default: () => <div data-testid="advanced-tab">Advanced Tab Content</div>,
 }));
 
-vi.mock("~/components/Settings/SecurityTab", () => ({
-  default: () => <div data-testid="security-tab">Security Tab Content</div>,
-}));
-
 vi.mock("~/lib/utils", () => ({
   cn: (...args: unknown[]) => args.filter(Boolean).join(" "),
 }));
@@ -178,14 +174,14 @@ describe("Settings", () => {
       expect(screen.getByTestId("general-tab")).toBeInTheDocument();
     });
 
-    it("renders all tabs, Security included, for every user", () => {
+    it("renders every tab, and no Security tab", () => {
       renderSettings();
 
       expect(screen.getByRole("tab", { name: /general/i })).toBeInTheDocument();
       expect(screen.getByRole("tab", { name: /layout/i })).toBeInTheDocument();
       expect(screen.getByRole("tab", { name: /widget/i })).toBeInTheDocument();
       expect(screen.getByRole("tab", { name: /advanced/i })).toBeInTheDocument();
-      expect(screen.getByRole("tab", { name: /security/i })).not.toBeDisabled();
+      expect(screen.queryByRole("tab", { name: /security/i })).not.toBeInTheDocument();
     });
   });
 
@@ -218,16 +214,6 @@ describe("Settings", () => {
       await user.click(advancedTab);
 
       expect(advancedTab).toBeInTheDocument();
-    });
-
-    it("switches to Security tab when clicked", async () => {
-      const user = userEvent.setup();
-      renderSettings();
-
-      const securityTab = screen.getByRole("tab", { name: /security/i });
-      await user.click(securityTab);
-
-      expect(securityTab).not.toBeDisabled();
     });
   });
 

@@ -7,12 +7,13 @@ and on the dashboard screens, each from the page request's assertion:
 - the session (`/app/session`, `/app/user`, `/app/access`): the person the
   dashboard vouched for, with no Workspace account behind them and nothing
   kept after the request;
-- dashboards (`/app/dash/sync`): the starter dashboards come from the
+- dashboards (`/app/dash/sync`): the starter dashboards come from each
   connection's `apps.json`; a person's own changes live in their browser
   for the session, and a save is answered and kept nowhere;
-- connections: one, fixed, the lake (`/app/data-connectors/api-source`),
-  which a person cannot add to, change or remove;
-- widget requests to it (`/app/data-connectors/api-source/{id}/request`),
+- connections (`/app/data-connectors/api-source`): one for each source the
+  lake lists and the Open Meridian one, each the lake, as listed now, which
+  a person cannot add to, change or remove;
+- widget requests to them (`/app/data-connectors/api-source/{id}/request`),
   answered in process (widgets.py).
 
 Every other `/app` route is answered 404: sign-in, 2FA and password reset,
@@ -127,7 +128,7 @@ def _person(caller: meridian.Caller) -> dict[str, Any]:
 
 def _sync() -> dict[str, Any]:
     """What `/app/dash/sync` answers: no dashboard of the person's own, the
-    one connection, no file, no copilot."""
+    connections apart, no file, no copilot."""
     return {
         "owned": {},
         "shared": {},
@@ -166,18 +167,21 @@ async def _saved_nowhere(lake: Lake, caller: meridian.Caller, path: str, body: A
 
 
 async def _sources(lake: Lake, caller: meridian.Caller, path: str, body: Any) -> Answer:
-    return _json([widgets.source()])
+    """The connections listed to the caller now: a source's for each source
+    the lake lists, and the Open Meridian one (widgets.py)."""
+    return _json([each.listing() for each in await widgets.connections(lake, caller)])
 
 
 async def _source_request(lake: Lake, caller: meridian.Caller, path: str, body: Any) -> Answer:
     if not isinstance(body, dict) or not isinstance(body.get("url"), str):
         return _json({"detail": "A widget request names its url."}, 422)
-    status, content_type, data = await widgets.request(lake, caller, body["url"])
+    connection = path.split("/")[-2]
+    status, content_type, data = await widgets.request(lake, caller, connection, body["url"])
     return Answer(status, content_type, data)
 
 
 async def _fixed(lake: Lake, caller: meridian.Caller, path: str, body: Any) -> Answer:
-    return _json({"detail": "This workspace's one connection is fixed."}, 403)
+    return _json({"detail": "This workspace's connections are fixed: one a source, and Open Meridian's."}, 403)
 
 
 async def _empty_list(lake: Lake, caller: meridian.Caller, path: str, body: Any) -> Answer:
@@ -206,8 +210,6 @@ async def _theme(lake: Lake, caller: meridian.Caller, path: str, body: Any) -> A
     return _json({})
 
 
-SOURCE = re.escape(widgets.SOURCE_ID)
-
 #: (method, path pattern) → handler: the whole subset.
 ROUTES: list[tuple[str, re.Pattern[str], Handler]] = [
     ("GET", re.compile(r"/app/session"), _session),
@@ -223,7 +225,7 @@ ROUTES: list[tuple[str, re.Pattern[str], Handler]] = [
     ("GET", re.compile(r"/app/widget-metadata"), _empty_list),
     ("GET", re.compile(r"/app/data-connectors/api-source"), _sources),
     ("GET", re.compile(r"/app/data-connectors/file"), _empty_list),
-    ("POST", re.compile(rf"/app/data-connectors/api-source/{SOURCE}/request"), _source_request),
+    ("POST", re.compile(r"/app/data-connectors/api-source/[^/]+/request"), _source_request),
     ("POST", re.compile(r"/app/data-connectors/api-source/[^/]+"), _fixed),
     ("DELETE", re.compile(r"/app/data-connectors/api-source/[^/]+"), _fixed),
     ("PUT", re.compile(r"/app/data-connectors/api-source/[^/]+/mcp-servers"), _fixed),

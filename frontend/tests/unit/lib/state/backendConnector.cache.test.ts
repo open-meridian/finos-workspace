@@ -96,6 +96,20 @@ describe("a connection that was checked recently", () => {
     }
   });
 
+  it("is checked again when the page is loaded afresh, so a backend's new widgets show", async () => {
+    const { updateApiSources } = useBackendConnectorStore.getState();
+    await updateApiSources([source("a")]);
+    // What the browser kept of the connection, as a new page load finds it.
+    useBackendConnectorStore.setState({
+      apiSources: useBackendConnectorStore
+        .getState()
+        .apiSources.map((s) => ({ ...s, status: "rehydrated" as const })),
+    });
+    await updateApiSources([source("a")]);
+    expect(widgetsRequested()).toBe(2);
+    expect(useBackendConnectorStore.getState().apiSources[0].status).toBe("success");
+  });
+
   it("is checked again when the user refreshes", async () => {
     const { updateApiSources, forgetValidation } = useBackendConnectorStore.getState();
     await updateApiSources([source("a")]);

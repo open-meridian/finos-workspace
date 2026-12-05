@@ -1,21 +1,26 @@
-"""The one built-in connection: Workspace's widget backend, answered in process.
+"""Workspace's widget backends, one connection a folder, answered in process.
 
-Workspace asks a connection for its `widgets.json` and `apps.json`, and each
-widget for its data, through `/app/data-connectors/api-source/{id}/request`.
-Here that connection is the lake, through the plugin's sidecar: no request
-leaves the process. The connection's address names no host that resolves
-(`.invalid`), so a browser that tried to call it directly would reach
+Workspace asks each connection for its `widgets.json` and `apps.json`, and
+each widget for its data, through `/app/data-connectors/api-source/{id}/request`.
+Here every connection is the lake, through the plugin's sidecar: no request
+leaves the process. No connection's address names a host that resolves
+(`.invalid`), so a browser that tried to call one directly would reach
 nothing; the Content-Security-Policy refuses it first.
 
-The widgets come in groups, each served by one of the plugin's two roles to
-whoever holds a level on it:
+The Widgets Library shows one folder a connection, and the Apps page one app
+a connection:
 
-- `signal`: one group for each data plugin with a dataset the lake lists for
-  this plugin, named by its vendor. There each market-data widget reads one
-  dataset, by name, and says which; none blends datasets.
-- `reporting`: the Open Meridian group, the deployment's own view. The
-  latest reference rates, read at the deployment's source priority and
-  naming no source, and the instrument lookup in the master.
+- one connection for each data plugin with a dataset the lake lists for this
+  plugin and entitles it to, named by its vendor, served by `signal`. There
+  each market-data widget reads one dataset, by name, and says which; none
+  blends datasets. A source that stops being listed or entitled drops its
+  connection at the next listing, and a newly listed one appears.
+- the Open Meridian connection: the deployment's own reads, served by
+  `reporting` (the latest reference rates, read at the deployment's source
+  priority and naming no source, and the instrument lookup in the master),
+  and the reads across sources, served by `signal` (the comparison of each
+  pair two or more sources quote). The folder a widget is in does not decide
+  its role: a widget that reads a source by name is `signal`'s.
 
 The widgets are Workspace's built-in `html` type, drawn here with no script
 (ALLOW_HTML_JS_EXECUTION is off), each also answering its rows (`raw=true`)
@@ -29,9 +34,10 @@ import html
 import json
 import math
 import re
+import statistics
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict
-from decimal import Decimal
+from dataclasses import asdict, dataclass
+from decimal import Context, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -41,13 +47,19 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .lake import Lake, Rate, Refused, Source, now_ns
 
-#: The connection, as Workspace lists it.
+#: The Open Meridian connection, as Workspace lists it: the deployment's
+#: own reads, and the reads across sources.
 SOURCE_ID = "open-meridian-lake"
-SOURCE_NAME = "Open Meridian lake"
+SOURCE_NAME = "Open Meridian"
 SOURCE_URL = "http://lake.meridian.invalid"
 
-#: The group of the deployment's own view: the mastered reads.
+#: The folder of the Open Meridian connection's widgets.
 CATEGORY = "Open Meridian"
+
+#: How a source's connection is named: its id begins so, and its address is
+#: a host under SOURCE_DOMAIN, which never resolves.
+SOURCE_PREFIX = "source-"
+SOURCE_DOMAIN = "source.meridian.invalid"
 
 #: The role each group of widgets is served by.
 MASTERED = "reporting"
@@ -77,7 +89,19 @@ LOOKUP: dict[str, Any] = {
     "params": [LOOKUP_PARAM],
 }
 
-#: The app the starter dashboard is built in: its name and its tab.
+COMPARISON: dict[str, Any] = {
+    "name": "FX reference rates compared across sources",
+    "description": "For each pair two or more sources quote: each source's latest rate with its time, the highest and the lowest, the spread between them in basis points, and the median",
+    "category": CATEGORY,
+    "subCategory": "FX",
+    "type": "html",
+    "endpoint": "fx_comparison",
+    "gridData": {"w": 20, "h": 14},
+    "source": "Each source, by name",
+    "raw": True,
+}
+
+#: The app each connection's dashboard is built in: its fields and its tab.
 APP = json.loads((Path(__file__).parent / "apps.json").read_text())[0]
 
 
@@ -124,34 +148,91 @@ def serves(caller: meridian.Caller, role: str) -> bool:
     return caller.level_for(role) in SERVED
 
 
-def catalogue(sources: list[Source], by_source: bool = True, mastered: bool = True) -> dict[str, dict[str, Any]]:
-    """`widgets.json`: each source's group, in the sources' order, where the
-    caller holds a level on `signal`; then the Open Meridian group's, where
-    they hold one on `reporting`."""
-    out: dict[str, dict[str, Any]] = {}
-    for source in sources if by_source else []:
-        for each in source.priced:
-            out.update(_rates_widgets(source.name, each.dataset))
-        out[f"dataset_ages__{_slug(source.instance)}"] = {
-            "name": f"Dataset ages: {source.name}",
-            "description": f"Each dataset of {source.name}'s that this workspace may read: whether it is entitled, when its source was last heard and how long ago",
-            "category": source.name,
-            "subCategory": "Data",
-            "type": "html",
-            "endpoint": f"dataset_ages/{quote(source.instance, safe='')}",
-            "gridData": {"w": 20, "h": 10},
-            "source": source.name,
-            "raw": True,
+def _host(instance: str) -> str:
+    return re.sub(r"[^0-9a-z]+", "-", instance.lower()).strip("-") or "source"
+
+
+@dataclass(frozen=True)
+class Connection:
+    """One connection Workspace lists, and the folder and app it holds: a
+    source's, or, with no source, the Open Meridian one."""
+
+    id: str
+    name: str
+    url: str
+    source: Source | None = None
+
+    def listing(self) -> dict[str, Any]:
+        """The connection as `/app/data-connectors/api-source` lists it."""
+        return {
+            "id": self.id,
+            "uuid": self.id,
+            "name": self.name,
+            "url": self.url,
+            "endpointHeaders": [],
+            "isEntityBackend": True,
+            "hasApiKey": False,
+            "mcpServers": [],
         }
-    if mastered:
-        out.update(_rates_widgets(CATEGORY, ""))
-        out["instrument_lookup"] = LOOKUP
+
+
+OPEN_MERIDIAN = Connection(SOURCE_ID, SOURCE_NAME, SOURCE_URL)
+
+
+def source_connection(source: Source) -> Connection:
+    host = _host(source.instance)
+    return Connection(f"{SOURCE_PREFIX}{host}", source.name, f"http://{host}.{SOURCE_DOMAIN}", source)
+
+
+def _source_widgets(source: Source) -> dict[str, dict[str, Any]]:
+    """A source's folder: its rates table and chart for each dataset it
+    prices, and its dataset ages."""
+    out: dict[str, dict[str, Any]] = {}
+    for each in source.priced:
+        out.update(_rates_widgets(source.name, each.dataset))
+    out[f"dataset_ages__{_slug(source.instance)}"] = {
+        "name": f"Dataset ages: {source.name}",
+        "description": f"Each dataset of {source.name}'s that this workspace may read: whether it is entitled, when its source was last heard and how long ago",
+        "category": source.name,
+        "subCategory": "Data",
+        "type": "html",
+        "endpoint": f"dataset_ages/{quote(source.instance, safe='')}",
+        "gridData": {"w": 20, "h": 10},
+        "source": source.name,
+        "raw": True,
+    }
     return out
 
 
-def starter(widgets: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """`apps.json`: the starter dashboard, every widget of the catalogue on
-    its one tab, two to a row, in the catalogue's order."""
+def _open_meridian_widgets(by_source: bool, mastered: bool) -> dict[str, dict[str, Any]]:
+    """The Open Meridian folder: the deployment's own reads where the caller
+    holds a level on `reporting`, the comparison where they hold one on
+    `signal`."""
+    out: dict[str, dict[str, Any]] = {}
+    if mastered:
+        out.update(_rates_widgets(CATEGORY, ""))
+        out["instrument_lookup"] = LOOKUP
+    if by_source:
+        out["fx_comparison"] = COMPARISON
+    return out
+
+
+def widgets_of(connection: Connection, caller: meridian.Caller | None = None) -> dict[str, dict[str, Any]]:
+    """A connection's `widgets.json`: those served to the caller, or, with
+    no caller, every one it holds."""
+    by_source = caller is None or serves(caller, BY_SOURCE)
+    mastered = caller is None or serves(caller, MASTERED)
+    if connection.source is not None:
+        return _source_widgets(connection.source) if by_source else {}
+    return _open_meridian_widgets(by_source, mastered)
+
+
+def starter(connection: Connection, widgets: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """A connection's `apps.json`: its one app, named by its folder, every
+    widget served on its one tab, two to a row, in the folder's order; none
+    where nothing is served."""
+    if not widgets:
+        return []
     layout = []
     x = y = height = 0
     for key, widget in widgets.items():
@@ -161,20 +242,45 @@ def starter(widgets: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
         layout.append({"i": key, "x": x, "y": y, "w": w, "h": h})
         x, height = x + w, max(height, h)
     tab = next(iter(APP["tabs"]))
-    return [{**APP, "tabs": {tab: {**APP["tabs"][tab], "layout": layout}}}]
+    if connection.source is None:
+        about = APP["description"]
+    else:
+        about = (
+            f"{connection.name}'s latest FX reference rates, each read from one dataset it names, "
+            "as a table and a chart, and the age of each of its datasets"
+        )
+    return [
+        {**APP, "name": connection.name, "description": about,
+         "tabs": {tab: {**APP["tabs"][tab], "layout": layout}}}
+    ]
 
 
-async def offered(lake: Lake, caller: meridian.Caller) -> dict[str, dict[str, Any]]:
-    """The catalogue served to the caller, for the sources the lake lists
-    now; with the lake not answering, no source's group."""
+async def _listing(lake: Lake, caller: meridian.Caller) -> tuple[list[Connection], Refused | None]:
+    """The connections listed to the caller now, and why the sources' are
+    missing where the lake did not list them."""
+    out: list[Connection] = []
+    refused: Refused | None = None
     by_source = serves(caller, BY_SOURCE)
-    sources: list[Source] = []
     if by_source:
         try:
             sources = await lake.sources.sources()
-        except Refused:
-            sources = []
-    return catalogue(sources, by_source, serves(caller, MASTERED))
+        except Refused as why:
+            sources, refused = [], why
+        # A source the plugin is entitled to none of the datasets of has no
+        # connection: it is dropped at the next listing.
+        out += [source_connection(each) for each in sources if any(d.entitled for d in each.datasets)]
+    if by_source or serves(caller, MASTERED):
+        out.append(OPEN_MERIDIAN)
+    return out, refused
+
+
+async def connections(lake: Lake, caller: meridian.Caller) -> list[Connection]:
+    """The connections listed to the caller: each source's whose datasets the
+    lake lists now, where they hold a level on `signal`, in the sources'
+    order; then the Open Meridian one, where they hold a level on either
+    role. With the lake not answering, no source's."""
+    listed, _ = await _listing(lake, caller)
+    return listed
 
 
 #: The kit, as the dashboard serves it on the plugin's own host: the widget's
@@ -188,8 +294,9 @@ def _page(theme: str, body: str) -> str:
         f"<!doctype html><html data-om-mode='{mode}'><head><meta charset='utf-8'>"
         f"<link rel='stylesheet' href='{KIT}meridian.css'><style>"
         "body{margin:0;padding:8px;background:var(--card);color:var(--ink)}"
-        "table{border-collapse:collapse;width:100%}th,td{padding:4px 6px;border-bottom:1px solid var(--line);"
-        "text-align:left;overflow-wrap:anywhere}th{color:var(--ink-soft)}td.n{text-align:right;"
+        ".scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}"
+        "th,td{padding:4px 6px;border-bottom:1px solid var(--line);"
+        "text-align:left;white-space:nowrap}th{color:var(--ink-soft)}td.n{text-align:right;"
         "font-variant-numeric:tabular-nums}p{margin:4px 0}.muted{color:var(--ink-soft)}"
         ".refused{color:var(--warn-ink)}svg text{fill:var(--ink);font-size:11px}"
         "</style></head><body>" + body + "</body></html>"
@@ -207,7 +314,7 @@ def _table(columns: list[tuple[str, str]], rows: list[dict[str, Any]]) -> str:
             text = "" if value is None else str(value)
             cells.append(f"<td{' class=n' if number else ''}>{html.escape(text)}</td>")
         lines.append("<tr>" + "".join(cells) + "</tr>")
-    return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(lines)}</tbody></table>"
+    return f"<div class='scroll'><table><thead><tr>{head}</tr></thead><tbody>{''.join(lines)}</tbody></table></div>"
 
 
 def _refused(theme: str, why: str, said: str = "Refused") -> str:
@@ -247,6 +354,15 @@ async def _read_rates(lake: Lake, dataset: str) -> list[Rate]:
     return await lake.rates()
 
 
+def _clock(moment: str, date: str = "") -> str:
+    """An ISO 8601 time shown beside a date column: `HH:MM:SSZ` where its day
+    is that date, the day too where it is not."""
+    day, _, clock = moment.partition("T")
+    if not clock:
+        return moment
+    return clock if day == date else f"{day} {clock}"
+
+
 def _from(dataset: str) -> str:
     if not dataset:
         return "<p class='muted' data-source>The deployment's sources, by priority</p>"
@@ -264,15 +380,16 @@ async def fx_rates_table(lake: Lake, query: dict[str, str], dataset: str = "") -
         return _json(rows)
     if not rows:
         return _html(_empty(theme, f"{dataset or 'The lake'} holds no reference rate yet."))
+    shown = [{**row, "time": _clock(row["valid_from"], row["business_date"])} for row in rows]
     columns = [
         ("pair", "Pair"),
         ("rate", "Rate"),
         ("business_date", "Business date"),
-        ("valid_from", "Time"),
+        ("time", "Time"),
     ]
     if dataset:
         columns.append(("dataset", "Source"))
-    return _html(_page(theme, _from(dataset) + _table(columns, rows)))
+    return _html(_page(theme, _from(dataset) + _table(columns, shown)))
 
 
 async def fx_rates_chart(lake: Lake, query: dict[str, str], dataset: str = "") -> tuple[int, str, bytes]:
@@ -329,19 +446,142 @@ async def dataset_ages(lake: Lake, query: dict[str, str], instance: str = "") ->
         {
             **row,
             "entitled": "Entitled" if row["entitled"] else "Not entitled",
-            "alive_at": row["alive_at"] or "Not heard yet",
+            "heard_on": row["alive_at"].partition("T")[0] or "No liveness recorded",
+            "heard_at": row["alive_at"].partition("T")[2],
         }
         for row in rows
     ]
+    # The folder names the vendor; each row is the vendor's dataset.
     columns = [
         ("dataset", "Dataset"),
-        ("vendor", "Vendor"),
         ("entitled", "Entitlement"),
-        ("alive_at", "Last heard"),
+        ("heard_on", "Last heard"),
+        ("heard_at", "Time"),
         ("age_seconds", "Age (s)"),
         ("stale_after_seconds", "Stale after (s)"),
+        ("valid_rows", "Valid rows"),
     ]
     return _html(_page(theme, _table(columns, shown)))
+
+
+@dataclass(frozen=True)
+class Compared:
+    """One source's latest rate of a pair two or more sources quote, beside
+    the pair's highest, lowest, median and spread across them."""
+
+    pair: str
+    dataset: str
+    #: The source's vendor.
+    source: str
+    rate: Decimal
+    #: The pair as the source quotes it, and whether it was inverted here.
+    quoted: str
+    business_date: str
+    valid_from: str
+    time: str
+    sources: int
+    highest: Decimal
+    lowest: Decimal
+    median: Decimal
+    spread_bp: Decimal | None
+
+
+#: An inverted rate's significant digits.
+INVERTED = Context(prec=10)
+
+
+def compare(rates: list[Rate], vendors: dict[str, str] | None = None) -> list[Compared]:
+    """Each pair two or more datasets quote, each dataset's rate beside the
+    pair's highest, lowest, median and their spread in basis points of the
+    median. A pair is shown as most of them quote it; a rate quoted the other
+    way round is inverted and says so. A pair one dataset quotes is left
+    out."""
+    vendors = vendors or {}
+    groups: dict[frozenset[str], list[Rate]] = {}
+    for rate in rates:
+        base, _, against = rate.pair.partition("/")
+        groups.setdefault(frozenset((base, against)), []).append(rate)
+    out: list[Compared] = []
+    for held in groups.values():
+        if len({rate.dataset for rate in held}) < 2:
+            continue
+        quoted = [rate.pair for rate in held]
+        shown = max(dict.fromkeys(quoted), key=quoted.count)
+        values = []
+        for rate in held:
+            if rate.pair == shown:
+                values.append((rate, rate.rate, rate.pair))
+            else:
+                values.append((rate, INVERTED.divide(Decimal(1), rate.rate), f"{rate.pair}, inverted"))
+        numbers = [value for _, value, _ in values]
+        high, low = max(numbers), min(numbers)
+        median = statistics.median(numbers)
+        spread = ((high - low) / median * 10_000).quantize(Decimal("0.01")) if median else None
+        for rate, value, as_quoted in values:
+            out.append(
+                Compared(
+                    pair=shown, dataset=rate.dataset, source=vendors.get(rate.dataset, rate.dataset),
+                    rate=value, quoted=as_quoted, business_date=rate.business_date,
+                    valid_from=rate.valid_from, time=_clock(rate.valid_from, rate.business_date),
+                    sources=len(values), highest=high, lowest=low, median=median, spread_bp=spread,
+                )
+            )
+    return sorted(out, key=lambda each: (each.pair, each.dataset))
+
+
+async def read_comparison(lake: Lake) -> tuple[list[Compared], list[str]]:
+    """The comparison of every dataset priced by a source the lake lists,
+    each read by name, and each dataset not read with why."""
+    sources = await lake.sources.sources()
+    rates: list[Rate] = []
+    vendors: dict[str, str] = {}
+    not_read: list[str] = []
+    for source in sources:
+        for each in source.priced:
+            if not each.entitled:
+                continue
+            vendors[each.dataset] = source.name
+            try:
+                rates += await lake.sources.rates_of(each.dataset)
+            except Refused as why:
+                not_read.append(f"{each.dataset}: {why}")
+    return compare(rates, vendors), not_read
+
+
+async def fx_comparison(lake: Lake, query: dict[str, str], _: str = "") -> tuple[int, str, bytes]:
+    theme = query.get("theme", "dark")
+    try:
+        compared, not_read = await read_comparison(lake)
+    except Refused as why:
+        return _declined(query, why)
+    rows = [asdict(each) for each in compared]
+    if query.get("raw") == "true":
+        return _json(rows)
+    missed = "".join(f"<p class='muted' data-not-read>Not read: {html.escape(each)}</p>" for each in not_read)
+    if not rows:
+        return _html(_page(theme, "<p class='muted' data-empty>No pair is quoted by two or more sources yet.</p>" + missed))
+    pairs = list({row["pair"]: row for row in rows}.values())
+    summary = [
+        ("pair", "Pair"),
+        ("sources", "Sources"),
+        ("highest", "Highest"),
+        ("lowest", "Lowest"),
+        ("spread_bp", "Spread (bp)"),
+        ("median", "Median"),
+    ]
+    each = [
+        ("pair", "Pair"),
+        ("source", "Source"),
+        ("rate", "Rate"),
+        ("quoted", "As quoted"),
+        ("business_date", "Business date"),
+        ("time", "Time"),
+    ]
+    said = (
+        "<p class='muted' data-source>Each pair two or more sources quote, each read by name; "
+        "a rate quoted the other way round is inverted and says so.</p>"
+    )
+    return _html(_page(theme, said + _table(summary, pairs) + _table(each, rows) + missed))
 
 
 async def instrument_lookup(lake: Lake, query: dict[str, str], _: str = "") -> tuple[int, str, bytes]:
@@ -374,48 +614,56 @@ ENDPOINTS: dict[str, Endpoint] = {
     "fx_rates_chart": fx_rates_chart,
     "dataset_ages": dataset_ages,
     "instrument_lookup": instrument_lookup,
+    "fx_comparison": fx_comparison,
 }
 
 
-def source() -> dict[str, Any]:
-    """The connection as `/app/data-connectors/api-source` lists it."""
-    return {
-        "id": SOURCE_ID,
-        "uuid": SOURCE_ID,
-        "name": SOURCE_NAME,
-        "url": SOURCE_URL,
-        "endpointHeaders": [],
-        "isEntityBackend": True,
-        "hasApiKey": False,
-        "mcpServers": [],
-    }
-
-
 def _role_of(name: str, which: str) -> str:
-    """The role a widget is served by: a source's widget (a dataset's rates,
-    a source's dataset ages) by signal, the deployment's own by reporting."""
-    if name == "dataset_ages" or (name.startswith("fx_rates_") and which):
+    """The role a widget is served by: a widget reading a source by name (a
+    dataset's rates, a source's dataset ages, the comparison) by signal,
+    whichever folder it is in; the deployment's own by reporting."""
+    if name in ("dataset_ages", "fx_comparison") or (name.startswith("fx_rates_") and which):
         return BY_SOURCE
     return MASTERED
 
 
-async def request(lake: Lake, caller: meridian.Caller, url: str) -> tuple[int, str, bytes]:
-    """A widget request to the connection, by the URL the front end built."""
+def _refused_json(detail: str, status: int = 403) -> tuple[int, str, bytes]:
+    return status, "application/json", json.dumps({"detail": detail}).encode()
+
+
+def _not_served(role: str) -> tuple[int, str, bytes]:
+    return _refused_json(f"This widget is served to whoever holds read or write on this plugin's {role} role.")
+
+
+async def request(lake: Lake, caller: meridian.Caller, connection_id: str, url: str) -> tuple[int, str, bytes]:
+    """A widget request to one connection, by the URL the front end built:
+    only that connection's own widgets, at its own address."""
     parts = urlsplit(url)
-    if f"{parts.scheme}://{parts.netloc}" != SOURCE_URL:
-        return 403, "application/json", b'{"detail":"This workspace reads only the lake."}'
-    path = parts.path.strip("/")
     query = {key: values[-1] for key, values in parse_qs(parts.query).items()}
+    listed, refused = await _listing(lake, caller)
+    connection = next((each for each in listed if each.id == connection_id), None)
+    if connection is None:
+        if connection_id.startswith(SOURCE_PREFIX):
+            if not serves(caller, BY_SOURCE):
+                return _not_served(BY_SOURCE)
+            if refused is not None:
+                return _declined(query, refused)
+        return _refused_json(f"No connection {connection_id} is listed to you here.")
+    if f"{parts.scheme}://{parts.netloc}" != connection.url:
+        return _refused_json(f"This connection reads only {connection.url}.")
+    path = parts.path.strip("/")
     if path == "widgets.json":
-        return 200, "application/json", json.dumps(await offered(lake, caller)).encode()
+        return 200, "application/json", json.dumps(widgets_of(connection, caller)).encode()
     if path == "apps.json":
-        return 200, "application/json", json.dumps(starter(await offered(lake, caller))).encode()
+        return 200, "application/json", json.dumps(starter(connection, widgets_of(connection, caller))).encode()
     name, _, which = path.partition("/")
     endpoint = ENDPOINTS.get(name)
     if endpoint is None or "/" in which:
-        return 404, "application/json", b'{"detail":"No such widget."}'
+        return _refused_json("No such widget.", 404)
+    held = {unquote(each["endpoint"]) for each in widgets_of(connection).values()}
+    if unquote(path) not in held:
+        return _refused_json(f"This widget is not in the {connection.name} folder.")
     role = _role_of(name, which)
     if not serves(caller, role):
-        said = {"detail": f"This widget is served to whoever holds read or write on this plugin's {role} role."}
-        return 403, "application/json", json.dumps(said).encode()
+        return _not_served(role)
     return await endpoint(lake, query, unquote(which))
