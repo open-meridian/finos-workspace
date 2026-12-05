@@ -353,19 +353,19 @@ export function MyWidgetsTab() {
                   description="You haven't added any widgets yet."
                   action={
                     OPEN_MERIDIAN ? undefined : (
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      className="mt-2"
-                      onClick={() => {
-                        setOpen(true, {
-                          dcTab: "backend",
-                          mode: "create",
-                        });
-                      }}
-                    >
-                      Add Data
-                    </Button>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        className="mt-2"
+                        onClick={() => {
+                          setOpen(true, {
+                            dcTab: "backend",
+                            mode: "create",
+                          });
+                        }}
+                      >
+                        Add Data
+                      </Button>
                     )
                   }
                 />
