@@ -278,22 +278,22 @@ export function MyWidgetsTab() {
           <div className="flex gap-2 items-center flex-wrap">
             <TabPageToolbarActions>
               {!OPEN_MERIDIAN && (
-              <Tooltip
-                position="top"
-                message={
-                  onlyBackendSelected
-                    ? "Backend widgets must be managed from the Apps page"
-                    : "Delete widgets"
-                }
-              >
-                <button
-                  className="ws-small-navbar-btn rounded flex items-center justify-center size-7"
-                  disabled={!selectionState || onlyBackendSelected}
-                  onClick={handleDelete}
+                <Tooltip
+                  position="top"
+                  message={
+                    onlyBackendSelected
+                      ? "Backend widgets must be managed from the Apps page"
+                      : "Delete widgets"
+                  }
                 >
-                  <Icon id="trash-04" className="size-3.5" />
-                </button>
-              </Tooltip>
+                  <button
+                    className="ws-small-navbar-btn rounded flex items-center justify-center size-7"
+                    disabled={!selectionState || onlyBackendSelected}
+                    onClick={handleDelete}
+                  >
+                    <Icon id="trash-04" className="size-3.5" />
+                  </button>
+                </Tooltip>
               )}
               {!OPEN_MERIDIAN && <TabPageToolbarDivider />}
               <AddToDashboardDropdownMenu
@@ -303,18 +303,18 @@ export function MyWidgetsTab() {
               />
             </TabPageToolbarActions>
             {!OPEN_MERIDIAN && (
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={() => {
-                setOpen(true, {
-                  dcTab: "backend",
-                  mode: "create",
-                });
-              }}
-            >
-              Add Data
-            </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => {
+                  setOpen(true, {
+                    dcTab: "backend",
+                    mode: "create",
+                  });
+                }}
+              >
+                Add Data
+              </Button>
             )}
           </div>
         </TabPageToolbar>
