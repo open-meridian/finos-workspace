@@ -48,11 +48,23 @@ account controls are removed from the fork's front end whole.
 - `README.md`: the fork's opening section.
 - `frontend/src/main.tsx`: with `VITE_OPEN_MERIDIAN=true`, the routes of
   Workspace's own sign-in, password reset, 2FA, OAuth callback, admin area and
-  AI library are left out of the build, and their lazy imports marked pure so
+  AI library, and the connections page, are left out of the build, and their lazy imports marked pure so
   their files are not built: the deployment signs people in and holds their
   access, and the agent surface is off.
 - `frontend/src/components/LayoutAuth/AuthSidebar.tsx`: with the same flag,
-  the sidebar's link to the AI library is left out.
+  the sidebar's link to the AI library is left out, and so is its list of
+  connections.
+- `frontend/src/components/DataConnectors/MyWidgetsTab.tsx`,
+  `frontend/src/components/Apps/ManageAppsDialog.tsx`,
+  `frontend/src/components/LayoutAuth/OuterComponents.tsx`,
+  `frontend/src/components/LayoutAuth/Search/SearchDialog.tsx` and
+  `frontend/src/lib/state/access.ts`: with the same flag, no connection's
+  address is drawn (beside a folder, as a widget's description or on an app),
+  and no control adds, checks or removes a connection: no Add Data, no
+  per-backend checkbox or delete, no add-connection dialog, no data tab in
+  search, and `canAddConnections` is false. The Widgets Library lists the
+  sources with no "Backend Widgets" heading. The plugin decides the
+  connections; their `.invalid` addresses stay inside, never shown.
 - `frontend/src/lib/runtimeConfigSchema.ts`: the flag is listed among the
   build variables, with what it does, as upstream lists each one its code reads.
 - `frontend/src/routes/settings.tsx`, `frontend/src/components/Settings/SecurityTab.tsx`

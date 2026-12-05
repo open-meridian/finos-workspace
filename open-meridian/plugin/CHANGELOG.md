@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+- Each source's app holds three or four widgets, chosen by the data types its datasets declare: Latest prices, Price history, Quotes, Recent trades, Rates, Rate history, Markets or Option chain, each reading one dataset of the source by name.
+- A source's widget takes its instruments as a parameter, starting on a default for the source where it has one; a dataset that holds nothing for them says so in one line naming it, never as a refusal.
+- The per-source FX-rates and dataset-ages widgets are gone: a source with no rate of the euro no longer opens on a refusal.
+- Dataset ages is one widget in the Open Meridian app, across sources, with a source filter.
+- Each source's card says what its app shows.
+- A source is named by its datasets' aggregator where they declare one (FRED), else by their vendor.
+- No connection address or connection control is drawn: no address beside a folder or as a widget's description, no Add Data, no per-backend checkbox or delete, and no Connections page; the Widgets Library lists the sources with no "Backend Widgets" heading. The build check refuses a chunk holding Add Data.
+
 ## 0.4.0
 
 - The comparison leaves out a dataset that holds no rate of the euro; "Not read" names real failures alone.
