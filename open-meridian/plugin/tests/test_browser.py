@@ -64,7 +64,7 @@ def serve(entitled: bool):
 def open_dashboard(page, base: str) -> None:
     page.goto(base + "/")
     page.wait_for_url("**/app", timeout=30_000)
-    page.get_by_text("FX reference rates", exact=True).first.click(timeout=30_000)
+    page.get_by_text("European Central Bank", exact=True).first.click(timeout=30_000)
     page.wait_for_selector("iframe", timeout=30_000)
 
 

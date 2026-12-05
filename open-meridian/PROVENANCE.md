@@ -10,7 +10,7 @@ each part of what we add comes from, and every upstream file we change.
 |---|---|---|
 | `open-meridian/plugin/` | The plugin: the wrapper that serves Workspace's front end, answers the part of its `/app` API the front end calls, and answers its widgets from the lake through the plugin's sidecar | Written here, on the Open Meridian SDK (`open-meridian==0.37.1`, Apache-2.0) |
 | `open-meridian/RELEASING.md` | How a version of the plugin is released, its setup page in meridian-docs updated with it | Written here |
-| `open-meridian/plugin/src/workspace/apps.json` | The starter dashboard | Written here, in the format of upstream's `docs/reference/schemas/apps-json.mdx` |
+| `open-meridian/plugin/src/workspace/apps.json` | The starter dashboard each folder's app is made from | Written here, in the format of upstream's `docs/reference/schemas/apps-json.mdx` |
 | `open-meridian/plugin/src/workspace/theme.css` | Workspace's accent, status and type mapped onto Open Meridian's UI kit tokens | Written here; the kit is served by the deployment's dashboard |
 | `open-meridian/ci/first_run.py` | First run for the CI deployment, with no platform | open-meridian/opencode@08c9ffe1e349737dbd85ce8d07f231a737ebf0d1 `open-meridian/ci/first_run.py` (written by Open Meridian), with a second person added |
 | `open-meridian/ci/deployment.sh` | A k3d deployment from the released CLI and chart | The same commit's `open-meridian/ci/deployment.sh`, with two dashboard copies and the platform stand-in |
@@ -64,7 +64,7 @@ account controls are removed from the fork's front end whole.
   `frontend/tests/unit/routes/settings.test.tsx`.
 - `frontend/src/lib/state/backendConnector.ts`: a connection restored from
   the browser's storage is checked again on every load, not trusted for thirty
-  minutes, so a backend's new widgets show on a reload. Its test:
+  minutes, so a backend's new widgets, and a source newly listed, show on a reload. Its test:
   `frontend/tests/unit/lib/state/backendConnector.cache.test.ts`.
 - `.github/workflows/agent-node.yml`: the `finos-node` image's owner comes
   from the `FINOS_NODE_OWNER` repository variable, `finos-labs` by default,
@@ -83,4 +83,4 @@ called seven routes of upstream's backend-api's 95 under `/app`:
 `GET /app/widget-plugins/widgets-schema`; and `GET /app/custom-copilot`,
 which is answered 404. The wrapper also answers `POST /app/dash/sync` and
 `POST /app/display-settings` (saved nowhere) and refuses any change to the
-one connection. `open-meridian/plugin/tests/test_wrapper.py` holds the list.
+connections, one for each source and one for Open Meridian. `open-meridian/plugin/tests/test_wrapper.py` holds the list.

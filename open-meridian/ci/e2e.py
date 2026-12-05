@@ -5,16 +5,19 @@ grants pat View on the workspace's two roles, reporting and signal (a user
 group, an access group a role, a permission each on all accounts); licenses `ecb:ecb_fx` and entitles the
 workspace to it. Then, as pat, through the dashboard:
 
-1. the starter dashboard shows the latest EUR/USD with its time, in the
-   ECB's group naming its dataset (signal) and in the Open Meridian group at
-   the deployment's source priority, naming none (reporting);
-2. the data-age widget is filled;
-3. the instrument lookup finds EUR/USD in the master;
+1. the latest EUR/USD with its time: in the ECB's app, from its own
+   connection and naming its dataset (signal), and in the Open Meridian app
+   at the deployment's source priority, naming none (reporting);
+2. the ECB's data-age widget is filled;
+3. in the Open Meridian app, the instrument lookup finds EUR/USD in the
+   master, and the comparison says no pair is quoted by two sources (the
+   ECB is the run's one source);
 4. every request the workspace's frames make is to the plugin's own origin;
 5. Workspace's own UI, framed at 375, 582 and 1280 wide, does not scroll
    sideways (screenshots kept);
 6. sam, who holds no level on the plugin, is refused its page;
-7. with the entitlement withdrawn, the rates widget shows the refusal.
+7. with the entitlement withdrawn, the Open Meridian app's rates widget
+   shows the refusal.
 
 A dashboard copy reads the access records every 30 seconds, so a grant made
 at one copy is refused at another until then. The run has two copies, and
@@ -48,7 +51,7 @@ DASHBOARD = "http://meridian.localhost"
 INSTANCE = "workspace"
 PLUGIN = f"http://{INSTANCE}.plugins.meridian.localhost"
 DATASET = "ecb:ecb_fx"
-#: What the Open Meridian group's rates widgets say they read.
+#: What the Open Meridian app's rates widgets say they read.
 PRIORITY = "The deployment's sources, by priority"
 RUN = Path(sys.argv[1])
 SHOTS = RUN / "shots"
@@ -257,9 +260,14 @@ def in_force(page: Page) -> None:
     until("pat's View in force at the workspace's host", 120, held, every=2)
 
 
-def open_workspace(page: Page) -> None:
-    """The workspace's area at View, its front end framed, the starter
-    dashboard opened from its Apps page."""
+#: The apps the run opens: the ECB's folder, and Open Meridian's.
+ECB_APP = "European Central Bank"
+OM_APP = "Open Meridian"
+
+
+def open_workspace(page: Page, name: str = ECB_APP) -> None:
+    """The workspace's area at View, its front end framed, the app `name`
+    opened from its Apps page."""
 
     def shown():
         page.goto(f"{DASHBOARD}/plugins/{INSTANCE}?level=read")
@@ -268,7 +276,7 @@ def open_workspace(page: Page) -> None:
     until("the workspace's page shown in its area", 180, shown)
     app = until("Workspace's Apps page", 120, lambda: next(
         (f for f in page.frames if f.url.startswith(PLUGIN) and "/app" in f.url), None), every=2)
-    app.get_by_text("FX reference rates", exact=True).first.click(timeout=60_000)
+    app.get_by_text(name, exact=True).first.click(timeout=60_000)
 
 
 def widget_texts(page: Page, marker: str) -> list[str]:
@@ -345,17 +353,19 @@ def checks(browser, page: Page) -> None:
         return row
 
     say(f"the rates widget: {until('EUR/USD with its time', 900, eur_usd, every=15)}")
-    mastered = until("the Open Meridian group's EUR/USD", 120, lambda: next(
-        (t for t in widget_texts(page, PRIORITY) if re.search(r"EUR/USD\s+[0-9.]+", t)), ""))
-    if DATASET in mastered:
-        raise SystemExit(f"e2e: the deployment's own rates named a source: {' '.join(mastered.split())[:200]}")
-    say(f"the Open Meridian group's rates: {' '.join(mastered.split())[:200]}")
-    # 2. The data age.
+    # 2. The data age, in the ECB's app.
     ages = until("the data-age widget filled", 120, lambda: DATASET in widget_text(page, "Last heard")
                  and widget_text(page, "Last heard"))
     say(f"the data-age widget: {' '.join(ages.split())[:200]}")
-    # 3. The lookup. The dashboard draws only the widgets in view, and the
-    # lookup is last of the starter's, so the dashboard is scrolled to it.
+    open_workspace(page, OM_APP)
+    mastered = until("the Open Meridian app's EUR/USD", 120, lambda: next(
+        (t for t in widget_texts(page, PRIORITY) if re.search(r"EUR/USD\s+[0-9.]+", t)), ""))
+    if DATASET in mastered:
+        raise SystemExit(f"e2e: the deployment's own rates named a source: {' '.join(mastered.split())[:200]}")
+    say(f"the Open Meridian app's rates: {' '.join(mastered.split())[:200]}")
+    # 3. The lookup and the comparison. The dashboard draws only the widgets
+    # in view, and they are the app's last, so the dashboard is scrolled to
+    # them.
     def found():
         scroll_dashboard(page)
         t = widget_text(page, "Identifiers")
@@ -363,6 +373,13 @@ def checks(browser, page: Page) -> None:
 
     lookup = until("the lookup's EUR/USD", 120, found)
     say(f"the lookup: {' '.join(lookup.split())[:200]}")
+
+    def compared():
+        scroll_dashboard(page)
+        return widget_text(page, "No pair is quoted by two or more sources yet.")
+
+    comparison = until("the comparison, the ECB the one source", 120, compared)
+    say(f"the comparison: {' '.join(comparison.split())[:200]}")
 
     # 4. No route out.
     out = sorted({url for frame, url in asked
@@ -398,7 +415,9 @@ def checks(browser, page: Page) -> None:
     page.set_viewport_size({"width": 1280, "height": 900})
 
     def refused():
-        open_workspace(page)
+        # The ECB's folder drops at the next listing; the Open Meridian app's
+        # rates, which read it, say why they cannot.
+        open_workspace(page, OM_APP)
         page.wait_for_timeout(8000)
         return next((text for text in widget_texts(page, "Refused") if "not entitled" in text.lower()), "")
 
