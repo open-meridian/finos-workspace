@@ -31,6 +31,10 @@ import { SharedWithPopover } from "./SharedWithPopover";
 import { Tag } from "./Tag";
 import type { AppCardDropdownItem, AppCardProps } from "./types";
 
+// Open Meridian's build (VITE_OPEN_MERIDIAN=true): the plugin decides the
+// connections, so a source's app card offers no control that removes one.
+const OPEN_MERIDIAN = import.meta.env.VITE_OPEN_MERIDIAN === "true";
+
 const AppCard = memo<AppCardProps>((props) => {
   const {
     template,
@@ -176,6 +180,7 @@ const AppCard = memo<AppCardProps>((props) => {
 
   const dropDownItems = useMemo<AppCardDropdownItem[]>(() => {
     if (template.type === "shared" || !(isBackendApp || isPersonalApp)) return [];
+    if (OPEN_MERIDIAN && isBackendApp) return [];
 
     const elements: AppCardDropdownItem[] = [
       {
