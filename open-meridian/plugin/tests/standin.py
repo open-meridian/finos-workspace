@@ -41,6 +41,9 @@ DATASETS = {
     "tiingo:daily": ("tiingo", "Tiingo", [PRICE], {}),
     # A source of rates by series, held by the publisher's own symbols.
     "ny-fed:nyfed_rates": ("ny-fed", "Federal Reserve Bank of New York", ["meridian.v1.Rate"], {}),
+    # The other two Federal Reserve sources of rates, as dev names them.
+    "fed-board:fed_h15": ("fed-board", "Board of Governors of the Federal Reserve System", ["meridian.v1.Rate"], {}),
+    "fred:fred_cited": ("fred", "Each series' publisher, as FRED states it", ["meridian.v1.Rate"], {}),
     # A source of option series.
     "tradier:options": ("tradier", "Tradier", ["meridian.v1.ListedSeries", "meridian.v1.Statistic"], {}),
     # A source of rates alone: a curve of three tenors.
@@ -56,7 +59,7 @@ DATASETS = {
 #: The tenors, in months, of the curve nyfed:rates holds, with its rates.
 CURVE = {1: "4.31", 12: "4.05", 120: "4.42"}
 #: The aggregator a dataset declares, where it declares one.
-AGGREGATORS = {"fred:fred_public": "FRED"}
+AGGREGATORS = {"fred:fred_public": "FRED", "fred:fred_cited": "FRED"}
 #: What a dataset answers ListPrices with instead of prices: the lake's
 #: reason, or "slow" for no answer at all.
 NOT_PRICED = {
