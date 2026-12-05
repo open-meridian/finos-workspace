@@ -2,8 +2,9 @@
 sidecar (tests/dev.py): at 375, 582 and 1280 wide, no horizontal scroll;
 the starter dashboard shows EUR/USD; each screen its sidebar leads to (Apps,
 Widgets) fits too, and neither draws a connection's address or control;
-every request the page makes is to its own origin; and with the entitlement
-withdrawn the rates show the refusal.
+every request the page makes is to its own origin; with the entitlement
+withdrawn the rates show the refusal; and the three Federal Reserve sources'
+apps open their rates on series of their own.
 
 Needs the front end built into web/ (open-meridian/ci/frontend.sh) and
 Playwright's Chromium; skipped without them, except where BROWSER_REQUIRED=1
@@ -13,6 +14,7 @@ to $BROWSER_SHOTS when it is set.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import socket
@@ -20,6 +22,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, quote, urlsplit
 
 import pytest
 
@@ -49,9 +52,12 @@ def free_port() -> int:
         return held.getsockname()[1]
 
 
-def serve(entitled: bool):
+def serve(entitled: bool, others: tuple[str, ...] = ()):
     port = free_port()
-    env = dict(os.environ, WORKSPACE_WEB=str(WEB), WORKSPACE_ENTITLED="1" if entitled else "0")
+    env = dict(
+        os.environ, WORKSPACE_WEB=str(WEB), WORKSPACE_ENTITLED="1" if entitled else "0",
+        WORKSPACE_OTHERS=",".join(others),
+    )
     process = subprocess.Popen([sys.executable, str(HERE / "dev.py"), str(port)], env=env)
     base = f"http://127.0.0.1:{port}"
     for _ in range(100):
@@ -205,6 +211,51 @@ def test_with_the_entitlement_withdrawn_the_rates_show_the_refusal() -> None:
             open_dashboard(page, base, "Open Meridian")
             text = frame_text(page, "Refused")
             assert "not entitled to ecb:ecb_fx" in text
+            browser.close()
+    finally:
+        process.kill()
+
+
+#: The three Federal Reserve sources' apps, the rate dataset each reads, and
+#: the series its Rates and Rate history widgets start on: no two the same.
+FED_APPS = (
+    ("Board of Governors of the Federal Reserve System", "fed-board:fed_h15",
+     "symbol:Daily Treasury Par Yield Curve Rates@ustreasury"),
+    ("Federal Reserve Bank of New York", "ny-fed:nyfed_rates", "symbol:SOFR@nyfed"),
+    ("FRED", "fred:fred_cited", "symbol:EFFR@nyfed"),
+)
+
+
+def test_each_federal_reserve_source_s_app_opens_its_rates_on_its_own_series() -> None:
+    process, base = serve(entitled=True, others=tuple(dataset for _, dataset, _ in FED_APPS))
+    shots = os.environ.get("BROWSER_SHOTS")
+    try:
+        with playwright.sync_playwright() as p:
+            browser = p.chromium.launch()
+            for name, dataset, default in FED_APPS:
+                page = browser.new_page(viewport={"width": 1280, "height": 900})
+                # Each widget's read is relayed through Workspace's backend:
+                # the source's address is in the request's body.
+                asked: list[str] = []
+                page.on("request", lambda r: asked.append(r.post_data or ""))
+                open_dashboard(page, base, name)
+                widgets = {}
+                for _ in range(60):
+                    relayed = [json.loads(body).get("url", "") for body in list(asked) if body.startswith("{")]
+                    widgets = {
+                        kind: parse_qs(urlsplit(url).query).get("instruments", [""])[0]
+                        for url in relayed
+                        for kind in ("rates", "rate_history")
+                        if urlsplit(url).path == f"/{kind}/{quote(dataset, safe='')}"
+                    }
+                    if len(widgets) == 2:
+                        break
+                    page.wait_for_timeout(500)
+                assert widgets == {"rates": default, "rate_history": default}, (name, widgets)
+                if shots:
+                    Path(shots).mkdir(parents=True, exist_ok=True)
+                    page.screenshot(path=f"{shots}/{dataset.split(':')[0]}-rates-1280.png")
+                page.close()
             browser.close()
     finally:
         process.kill()
