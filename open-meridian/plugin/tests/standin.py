@@ -30,7 +30,25 @@ DATASETS = {
     "quiet:daily": ("quiet", "Quiet Co", [PRICE], {}),
     # A dataset of rates that never answers in time.
     "late:daily": ("late", "Late Rates", [PRICE], {"USD": "1.1230"}),
+    # A venue declaring prices, bars, quotes and trades: they hold the euro's
+    # in dollars.
+    "coinbase:live": (
+        "coinbase", "Coinbase",
+        [PRICE, "meridian.v1.Bar", "meridian.v1.Quote", "meridian.v1.Trade"],
+        {"USD": "1.1228"},
+    ),
+    # A source of rates alone: a curve of three tenors.
+    "nyfed:rates": ("nyfed", "New York Fed", ["meridian.v1.Rate"], {}),
+    # A source declaring every type a widget reads: it is shown four.
+    "kitchen:all": (
+        "kitchen", "Kitchen Sink",
+        [PRICE, "meridian.v1.Bar", "meridian.v1.Quote", "meridian.v1.Trade", "meridian.v1.Rate",
+         "meridian.v1.Outcome", "meridian.v1.ListedSeries"],
+        {},
+    ),
 }
+#: The tenors, in months, of the curve nyfed:rates holds, with its rates.
+CURVE = {1: "4.31", 12: "4.05", 120: "4.42"}
 #: The aggregator a dataset declares, where it declares one.
 AGGREGATORS = {"fred:fred_public": "FRED"}
 #: What a dataset answers ListPrices with instead of prices: the lake's
@@ -201,4 +219,52 @@ class Sidecar(Recorder):
                     for code, rate in DATASETS[dataset][3].items()
                 ]
             )
+        if method in ("ListBars", "ListQuotes", "ListTrades", "ListRates", "ListSeries"):
+            dataset = list(params.sources.named)[0] if params.HasField("sources") else ""
+            self.asked_sources.append([dataset])
+            return self._venue(method, dataset, params)
+        if method == "ListOutcomes":
+            return ops.ListOutcomesResult()
+        if method == "ListExpirations":
+            return ops.ListExpirationsResult()
         raise AssertionError(f"the workspace read {method}, which no stand-in here answers")
+
+    def _venue(self, method: str, dataset: str, params: Any) -> Any:
+        """A venue's or a rate source's rows: coinbase:live's bar, quote and
+        trade of the euro in dollars, nyfed:rates' curve; none elsewhere."""
+        subject = params.subjects[0].entity_id if params.subjects else ""
+
+        def meta(hours: int) -> ops.ObservationMeta:
+            return ops.ObservationMeta(
+                subjects=[ops.SubjectRef(entity_id=subject)],
+                source=ops.Source(dataset=dataset),
+                valid_from_ns=DAY_NS + hours * 3600 * 1_000_000_000,
+                business_date="2025-11-20",
+            )
+
+        def usd(text: str) -> ops.Money:
+            return ops.Money(amount=wire(text), instrument_id=CASH["USD"])
+
+        held = dataset == "coinbase:live" and subject == CASH["EUR"]
+        if method == "ListBars":
+            bars = [
+                ops.Bar(meta=meta(h), open=usd("1.1200"), high=usd("1.1240"), low=usd("1.1190"),
+                        close=usd(close), volume=wire("1500"))
+                for h, close in ((1, "1.1210"), (2, "1.1228"))
+            ] if held else []
+            return ops.ListBarsResult(bars=bars)
+        if method == "ListQuotes":
+            quotes = [ops.Quote(meta=meta(2), bid=usd("1.1227"), ask=usd("1.1229"))] if held else []
+            return ops.ListQuotesResult(quotes=quotes)
+        if method == "ListTrades":
+            trades = [ops.Trade(meta=meta(2), price=usd("1.1228"), quantity=wire("250"))] if held else []
+            return ops.ListTradesResult(trades=trades)
+        if method == "ListRates":
+            rates = [
+                ops.Rate(meta=meta(1), kind=ops.RATE_KIND_PAR_YIELD,
+                         value=ops.UnitValue(value=wire(rate)),
+                         tenor=ops.Tenor(count=months, unit=ops.TENOR_UNIT_MONTH))
+                for months, rate in CURVE.items()
+            ] if dataset == "nyfed:rates" else []
+            return ops.ListRatesResult(rates=rates)
+        return ops.ListSeriesResult()
