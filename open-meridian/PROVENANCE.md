@@ -62,6 +62,10 @@ account controls are removed from the fork's front end whole.
   tests: `frontend/tests/unit/openMeridian/noAccountControls.test.ts` (added),
   `frontend/tests/unit/components/Settings/AdvancedTab.test.tsx` and
   `frontend/tests/unit/routes/settings.test.tsx`.
+- `frontend/src/lib/state/backendConnector.ts`: a connection restored from
+  the browser's storage is checked again on every load, not trusted for thirty
+  minutes, so a backend's new widgets show on a reload. Its test:
+  `frontend/tests/unit/lib/state/backendConnector.cache.test.ts`.
 - `.github/workflows/agent-node.yml`: the `finos-node` image's owner comes
   from the `FINOS_NODE_OWNER` repository variable, `finos-labs` by default,
   since this fork publishes none; its tag and digest are upstream's.
