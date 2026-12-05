@@ -685,3 +685,38 @@ def test_two_instances_differing_only_in_punctuation_have_two_addresses() -> Non
         host = urlsplit(url(instance)).hostname or ""
         assert host.endswith(".source.meridian.invalid"), host
         assert all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in host.split(".")), host
+
+
+def test_the_comparison_leaves_out_a_dataset_that_holds_no_rate_of_the_euro() -> None:
+    c, _ = client(Sidecar(others=("oanda:daily", "alpaca:daily")))
+    om = next(each for each in connections(c) if each["name"] == "Open Meridian")
+    page = ask(c, om, "fx_comparison").text
+    assert "EUR/USD" in page and "Not read" not in page and "alpaca:daily" not in page
+    answered = c.call_tool("read_fx_comparison", level="read")
+    assert answered.status == 200 and answered.data["not_read"] == []
+    assert {row["dataset"] for row in answered.data["pairs"]} == {"ecb:ecb_fx", "oanda:daily"}
+
+
+def test_the_comparison_leaves_out_a_dataset_whose_source_states_nothing_for_the_euro() -> None:
+    c, _ = client(Sidecar(others=("oanda:daily", "quiet:daily")))
+    answered = c.call_tool("read_fx_comparison", level="read")
+    assert answered.status == 200 and answered.data["not_read"] == []
+    tool = c.call_tool("read_source_fx_rates", {"dataset": "quiet:daily"}, level="read")
+    assert tool.status == 422 and "quiet:daily holds no rate of the euro" in json.dumps(tool.json)
+
+
+def test_the_comparison_still_says_a_dataset_past_its_time_was_not_read() -> None:
+    c, _ = client(Sidecar(others=("oanda:daily", "late:daily")), budget=0.3)
+    om = next(each for each in connections(c) if each["name"] == "Open Meridian")
+    page = ask(c, om, "fx_comparison").text
+    assert "EUR/USD" in page and "Not read: late:daily" in page
+    answered = c.call_tool("read_fx_comparison", level="read")
+    assert [line.split(":", 2)[:2] for line in answered.data["not_read"]] == [["late", "daily"]]
+
+
+def test_one_dataset_that_holds_no_rate_of_the_euro_says_so_not_that_it_did_not_answer() -> None:
+    c, _ = client(Sidecar(others=("alpaca:daily",)))
+    tool = c.call_tool("read_source_fx_rates", {"dataset": "alpaca:daily"}, level="read")
+    said = json.dumps(tool.json)
+    assert tool.status == 422 and tool.json["reason"] == "declined"
+    assert "alpaca:daily holds no rate of the euro" in said and "did not answer" not in said

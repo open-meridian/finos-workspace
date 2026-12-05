@@ -90,6 +90,15 @@ class Refused(Exception):
     said = "Refused"
 
 
+class HoldsNoRate(Refused):
+    """A dataset that answered, and holds no rate of the euro: it quotes no
+    pair, so it is no source of the euro's rates. No failure."""
+
+
+#: The reasons a dataset answers that mean it holds no rate of the euro.
+HOLDS_NONE = {ops.UNANSWERED_REASON_NOT_COVERED, ops.UNANSWERED_REASON_SOURCE_SILENT}
+
+
 class Unanswered(Refused):
     """A read the lake did not answer: past its time, or failed."""
 
@@ -432,6 +441,10 @@ class Sources(signal_role.Role):
         if not euro:
             raise Refused(f"The deployment's master holds no cash instrument for {BASE}.")
         rates, unanswered = await _closes(self, self.master, euro, dataset)
+        if not rates and unanswered and all(each.reason in HOLDS_NONE for each in unanswered):
+            silent = any(each.reason == ops.UNANSWERED_REASON_SOURCE_SILENT for each in unanswered)
+            why = ": " + REASONS[ops.UNANSWERED_REASON_SOURCE_SILENT] if silent else ""
+            raise HoldsNoRate(f"{dataset} holds no rate of the euro{why}.")
         if not rates and unanswered:
             reasons = sorted({REASONS.get(each.reason, "not answered") for each in unanswered})
             raise Refused(f"{dataset} did not answer: " + "; ".join(reasons) + ".")

@@ -22,6 +22,19 @@ DATASETS = {
     DATASET: ("ecb", "European Central Bank", [PRICE], {"USD": "1.1225", "GBP": "0.8712", "JPY": "171.43"}),
     "oanda:daily": ("oanda", "OANDA", [PRICE], {"USD": "1.1231"}),
     "fred:fred_public": ("fred", "Federal Reserve Bank of St. Louis", ["meridian.v1.Rate"], {}),
+    # An equities dataset: it records prices, but holds no rate of the euro.
+    "alpaca:daily": ("alpaca", "Alpaca", [PRICE], {}),
+    # A dataset whose source states nothing for the euro.
+    "quiet:daily": ("quiet", "Quiet Co", [PRICE], {}),
+    # A dataset of rates that never answers in time.
+    "late:daily": ("late", "Late Rates", [PRICE], {"USD": "1.1230"}),
+}
+#: What a dataset answers ListPrices with instead of prices: the lake's
+#: reason, or "slow" for no answer at all.
+NOT_PRICED = {
+    "alpaca:daily": ops.UNANSWERED_REASON_NOT_COVERED,
+    "quiet:daily": ops.UNANSWERED_REASON_SOURCE_SILENT,
+    "late:daily": "slow",
 }
 DAY_NS = 1_763_596_800_000_000_000  # 2025-11-20T00:00:00Z
 CASH = {"EUR": "INS-EUR", "USD": "INS-USD", "GBP": "INS-GBP", "JPY": "INS-JPY"}
@@ -151,6 +164,12 @@ class Sidecar(Recorder):
             named = list(params.sources.named) if params.HasField("sources") else []
             dataset = named[0] if named else DATASET
             self.asked_sources.append(named)
+            if NOT_PRICED.get(dataset) == "slow":
+                await asyncio.sleep(3600)
+            if dataset in NOT_PRICED:
+                return ops.ListPricesResult(
+                    unanswered=[ops.Unanswered(dataset=dataset, reason=cast(Any, NOT_PRICED[dataset]))]
+                )
             if dataset == DATASET and not self.entitled:
                 return ops.ListPricesResult(
                     unanswered=[
