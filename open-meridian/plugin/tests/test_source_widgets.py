@@ -3,9 +3,12 @@ its datasets declare, each reading one dataset by name (batch 11, §1)."""
 
 from __future__ import annotations
 
+import html
 import json
 import sys
+from decimal import Decimal
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -218,3 +221,99 @@ def test_a_bare_eur_in_the_ecb_s_widget_is_still_the_currency() -> None:
     assert all(row["instrument"] == "EUR" for row in rows)
     # Tried as the ECB's own symbol first, found as the currency after.
     assert sidecar.identifiers[:2] == [("symbol", "EUR", "ecb"), ("iso4217", "EUR", "")]
+
+
+# A read tool for each widget.
+
+#: Each source widget's read tool, and a dataset of the stand-in's whose
+#: widget of that kind starts on its default.
+TOOLS = [
+    ("latest_prices", "read_source_latest_prices", "ecb:ecb_fx"),
+    ("price_history", "read_source_price_history", "ecb:ecb_fx"),
+    ("rates", "read_source_rates", "ny-fed:nyfed_rates"),
+    ("rate_history", "read_source_rate_history", "ny-fed:nyfed_rates"),
+    ("markets", "read_source_markets", "kitchen:all"),
+    ("option_chain", "read_source_option_chain", "tradier:options"),
+]
+
+
+def _same(value):
+    """A number as the widget's rows and the tool's answer each write it."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return Decimal(str(value))
+    if isinstance(value, str):
+        try:
+            return Decimal(value)
+        except ArithmeticError:
+            return value
+    return value
+
+
+def _tool_row(row: dict) -> dict:
+    out = {key: _same(value) for key, value in row.items()}
+    if "percentiles" in out:
+        out["percentiles"] = {each["percentile"]: _same(each["value"]) for each in row["percentiles"]}
+    return out
+
+
+def _widget_row(row: dict) -> dict:
+    out = {key: _same(value) for key, value in row.items()}
+    if "percentiles" in out:
+        out["percentiles"] = {p: _same(v) for p, v in row["percentiles"].items()}
+    return out
+
+
+def assert_same_rows(answered: list[dict], shown: list[dict]) -> None:
+    """The tool's rows are the widget's: each field the widget's row holds,
+    with the same value; a field its row leaves out, the tool's is unset."""
+    assert len(answered) == len(shown)
+    for got, want in zip(answered, shown, strict=True):
+        got, want = _tool_row(got), _widget_row(want)
+        assert {key: got[key] for key in want} == want
+        assert all(got[key] in (None, "") for key in set(got) - set(want))
+
+
+@pytest.mark.parametrize(("kind", "tool", "dataset"), TOOLS)
+def test_each_widget_s_read_tool_answers_its_rows_for_its_default(kind: str, tool: str, dataset: str) -> None:
+    c, _ = client(Sidecar(others=("ny-fed:nyfed_rates", "kitchen:all", "tradier:options")))
+    path = f"{kind}/{quote(dataset, safe='')}"
+    for level in ("write", "read"):
+        answered = c.call_tool(tool, {"dataset": dataset}, level=level)
+        assert answered.status == 200, answered.json
+        shown = json.loads(widget(c, path, "&raw=true", level=level).body)
+        assert_same_rows(answered.data["rows"], shown)
+        if shown:
+            assert answered.data["note"] == ""
+        else:
+            # The same one line the widget shows.
+            page = widget(c, path, level=level).text
+            assert answered.data["note"] and f">{html.escape(answered.data['note'])}<" in page
+    # The defaults of the rates and prices give rows; markets and the chain hold none here.
+    if kind in ("latest_prices", "price_history", "rates", "rate_history"):
+        assert answered.data["rows"]
+
+
+def test_each_widget_s_read_tool_takes_its_instruments() -> None:
+    c, _ = client(Sidecar(others=("tiingo:daily",)))
+    answered = c.call_tool("read_source_latest_prices", {"dataset": "tiingo:daily", "instruments": "VIGIX"})
+    assert [(row["instrument"], row["price"]) for row in answered.data["rows"]] == [("VIGIX", "248.60")]
+    shown = json.loads(widget(c, "latest_prices/tiingo%3Adaily", "&instruments=VIGIX&raw=true").body)
+    assert_same_rows(answered.data["rows"], shown)
+
+
+def test_the_markets_tool_says_it_reads_event_contracts() -> None:
+    from workspace.pages import pages
+
+    tool = next(each for each in pages.tools if each.name == "read_source_markets")
+    assert tool.description.lower().startswith("event contracts")
+
+
+def test_a_widget_s_read_tool_is_refused_as_its_widget_is() -> None:
+    c, _ = client(Sidecar(entitled=False))
+    refused = c.call_tool("read_source_latest_prices", {"dataset": "ecb:ecb_fx"})
+    assert refused.status == 422 and "not entitled to ecb:ecb_fx" in refused.json["detail"]
+    assert c.call_tool("read_source_rates", {"dataset": "ecb:ecb_fx"}, roles=["reporting"]).status == 403
+    # A dataset that declares no rate is read by no rates widget.
+    c, _ = client()
+    refused = c.call_tool("read_source_rates", {"dataset": "ecb:ecb_fx"})
+    assert refused.status == 422 and "ecb:ecb_fx" in refused.json["detail"]

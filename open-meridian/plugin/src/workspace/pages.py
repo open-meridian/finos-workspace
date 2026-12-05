@@ -18,10 +18,12 @@ Each read the Workspace page shows is also a read tool on the deployment's
 MCP surface, under the same levels (Open and View) and the same role:
 `read_fx_rates` (the Open Meridian folder's rates table and chart, at the
 deployment's source priority) and `read_instrument` (the instrument lookup)
-for `reporting`; `read_source_fx_rates` (one source's rates table and chart,
-each row naming its dataset), `read_dataset_ages` (one source's dataset
-ages, or every source's) and `read_fx_comparison` (the Open Meridian
-folder's comparison of the sources' rates) for `signal`. Each reads what its widget reads,
+for `reporting`; `read_dataset_ages` (one source's dataset ages, or every
+source's), `read_fx_comparison` (the Open Meridian folder's comparison of the
+sources' rates) and one for each kind of source widget, reading the dataset
+it is given (`read_source_latest_prices`, `read_source_price_history`,
+`read_source_rates`, `read_source_rate_history`, `read_source_markets`,
+`read_source_option_chain`) for `signal`. Each reads what its widget reads,
 through the same role class, and is refused as its widget is.
 
 Who is asking is the `Meridian-Caller` header the sidecar forwarded, every
@@ -40,14 +42,15 @@ from __future__ import annotations
 import json
 import logging
 import mimetypes
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
+from decimal import Decimal
 from pathlib import Path
 
 import meridian
 from meridian.roles import reporting
 from meridian.v1 import sidecar_pb2
 
-from . import api, widgets
+from . import api, source_widgets, widgets
 from .lake import Age, Found, Lake, Rate, Refused, Unanswered, now_ns
 
 log = logging.getLogger("workspace")
@@ -271,18 +274,6 @@ class RatesRead:
 
 
 @dataclass(frozen=True)
-class RatesAsked:
-    """Which dataset's rates, as one source's rates widgets read them."""
-
-    dataset: str = field(
-        metadata={
-            "description": "The dataset to read the rates from, by name (ecb:ecb_fx)",
-            "max_length": 128,
-        },
-    )
-
-
-@dataclass(frozen=True)
 class AgesAsked:
     """Which source's datasets, as its dataset ages widget shows them."""
 
@@ -367,30 +358,6 @@ async def read_fx_rates(request: meridian.Request) -> meridian.Response:
     return pages.answer(
         "read.html", RatesRead(rates=rates), heading="Latest FX reference rates",
         columns=RATE_COLUMNS, rows=_rows(rates), empty="The lake holds no reference rate yet.",
-    )
-
-
-@pages.route(
-    f"{TOOLS}/source-fx-rates",
-    levels=READ_LEVELS,
-    roles=["signal"],
-    params=RatesAsked,
-    answers=RatesRead,
-    name="read_source_fx_rates",
-)
-async def read_source_fx_rates(request: meridian.Request) -> meridian.Response:
-    """The latest reference rate of the euro in each currency one dataset
-    holds one for, read from it by name, each row naming it: what that
-    source's rates table and chart on the Workspace page show."""
-    dataset = request.params.dataset if request.params is not None else ""
-    try:
-        rates = await pages.lake.sources.rates_of(dataset)
-    except Refused as why:
-        _refuse(why)
-    return pages.answer(
-        "read.html", RatesRead(rates=rates), heading=f"Latest FX reference rates: {dataset}",
-        columns=[*RATE_COLUMNS, ("dataset", "Source")], rows=_rows(rates),
-        empty=f"{dataset} holds no reference rate yet.",
     )
 
 
@@ -490,3 +457,219 @@ async def read_instrument(request: meridian.Request) -> meridian.Response:
         "read.html", LookupRead(found=found), heading="Instrument lookup",
         columns=columns, rows=_rows(found), empty=f"The master holds no instrument for {asked!r}.",
     )
+
+
+# Each source widget's read tool: the rows its widget shows, read from the
+# dataset it names, or the one line it shows where the dataset holds none.
+
+
+@dataclass(frozen=True)
+class SourceAsked:
+    """Which dataset a source's widget reads, and for which instruments."""
+
+    dataset: str = field(
+        metadata={
+            "description": "The dataset to read, by name (tiingo:daily)",
+            "max_length": 128,
+        },
+    )
+    instruments: str = field(
+        default="",
+        metadata={
+            "description": "The instruments, as the widget's parameter takes them: an ISO 4217 code "
+            "or a pair, a FIGI, an ISIN, a ticker, an instrument's ID, or scheme:value@source, "
+            "several separated by commas where the widget reads several; empty for those the "
+            "widget starts on",
+            "max_length": 1024,
+        },
+    )
+
+
+@dataclass(frozen=True)
+class LatestPrice:
+    instrument: str
+    kind: str
+    price: Decimal | None
+    currency: str
+    confidence: Decimal | None
+    business_date: str
+    time: str
+    dataset: str
+
+
+@dataclass(frozen=True)
+class PricePoint:
+    time: str
+    business_date: str
+    value: Decimal | None
+    currency: str
+    dataset: str
+    #: A bar's volume, where the history is read from bars.
+    volume: Decimal | None = None
+    #: The kind of price, where it is read from prices.
+    kind: str = ""
+
+
+@dataclass(frozen=True)
+class Percentile:
+    percentile: str
+    value: Decimal
+
+
+@dataclass(frozen=True)
+class SeriesRate:
+    series: str
+    kind: str
+    tenor: str
+    value: Decimal | None
+    business_date: str
+    time: str
+    dataset: str
+    percentiles: list[Percentile] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Market:
+    contract: str
+    last_price: Decimal | None
+    probability_pct: Decimal | None
+    currency: str
+    time: str
+    outcome: str
+    dataset: str
+
+
+@dataclass(frozen=True)
+class OptionSeries:
+    underlying: str
+    expiration: str
+    put_or_call: str
+    strike: str
+    series: str
+    expirations: str
+    dataset: str
+
+
+@dataclass(frozen=True)
+class LatestPricesRead:
+    """Each instrument's last price in the dataset, as its Latest prices widget shows it."""
+
+    rows: list[LatestPrice] = field(default_factory=list)
+    #: Where the dataset holds none: the one line the widget shows.
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class PriceHistoryRead:
+    """One instrument's prices over 180 days, as its Price history widget shows them."""
+
+    rows: list[PricePoint] = field(default_factory=list)
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class RatesSeriesRead:
+    """Each series' rates, as its Rates or Rate history widget shows them."""
+
+    rows: list[SeriesRate] = field(default_factory=list)
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class MarketsRead:
+    """Each event contract's last price and outcome, as its Markets widget shows them."""
+
+    rows: list[Market] = field(default_factory=list)
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class OptionChainRead:
+    """One underlying's option series, as its Option chain widget shows them."""
+
+    rows: list[OptionSeries] = field(default_factory=list)
+    note: str = ""
+
+
+def _record(cls: type, row: dict) -> object:
+    """One of a widget's rows as its tool answers it."""
+    names = {each.name for each in fields(cls)}
+    values = {key: value for key, value in row.items() if key in names}
+    if "percentiles" in values:
+        held = sorted(values["percentiles"].items(), key=lambda each: float(each[0]))
+        values["percentiles"] = [Percentile(str(p), v) for p, v in held]
+    return cls(**values)
+
+
+def _source_tool(kind: source_widgets.Kind, name: str, read: type, row: type, description: str) -> None:
+    """The read tool of every source's widget of one kind."""
+
+    async def view(request: meridian.Request) -> meridian.Response:
+        asked = request.params if request.params is not None else SourceAsked(dataset="")
+        dataset = asked.dataset
+        note = ""
+        rows: list[dict] = []
+        try:
+            listed = {each.dataset: each for each in await pages.lake.sources.listed()}
+            held = listed.get(dataset)
+            if held is not None and held.entitled and not source_widgets.declared(held) & kind.types:
+                raise Refused(f"{dataset} declares no data a {kind.title} widget reads.")
+            rows = await source_widgets.READS[kind.key](pages.lake, dataset, asked.instruments or None)
+        except Refused as why:
+            _refuse(why)
+        except source_widgets.Empty as empty:
+            note = str(empty)
+        columns, shown = source_widgets.shown(kind.key, rows)
+        return pages.answer(
+            "read.html", read(rows=[_record(row, each) for each in rows], note=note),
+            heading=f"{kind.title}: {dataset}", columns=columns, rows=shown, empty=note,
+        )
+
+    view.__name__ = name
+    view.__doc__ = description
+    pages.route(
+        f"{TOOLS}/source-{kind.key.replace('_', '-')}",
+        levels=READ_LEVELS,
+        roles=["signal"],
+        params=SourceAsked,
+        answers=read,
+        name=name,
+        description=description,
+    )(view)
+
+
+_source_tool(
+    source_widgets.LATEST, "read_source_latest_prices", LatestPricesRead, LatestPrice,
+    "Each instrument's last price in one dataset, read from it by name, with its kind, "
+    "currency, business date, time and confidence where stated: what that source's Latest "
+    "prices widget on the Workspace page shows.",
+)
+_source_tool(
+    source_widgets.HISTORY, "read_source_price_history", PriceHistoryRead, PricePoint,
+    "One instrument's prices over 180 days in one dataset, read from it by name, from its "
+    "bars where the dataset records them: what that source's Price history widget on the "
+    "Workspace page shows.",
+)
+_source_tool(
+    source_widgets.RATES, "read_source_rates", RatesSeriesRead, SeriesRate,
+    "Each series' latest rate in one dataset, read from it by name, each tenor of a curve "
+    "its own row: what that source's Rates widget on the Workspace page shows.",
+)
+_source_tool(
+    source_widgets.RATE_HISTORY, "read_source_rate_history", RatesSeriesRead, SeriesRate,
+    "One series' rates over a year in one dataset, read from it by name, with its "
+    "percentiles where declared: what that source's Rate history widget on the Workspace "
+    "page shows.",
+)
+_source_tool(
+    source_widgets.MARKETS, "read_source_markets", MarketsRead, Market,
+    "Event contracts in one dataset, read from it by name: each contract's last price as a "
+    "probability, and its outcome once settled, as that source's Markets widget on the "
+    "Workspace page shows them.",
+)
+_source_tool(
+    source_widgets.CHAIN, "read_source_option_chain", OptionChainRead, OptionSeries,
+    "One underlying's option expirations in one dataset, read from it by name, and the "
+    "series of the nearest, each with its put or call and strike: what that source's "
+    "Option chain widget on the Workspace page shows.",
+)
