@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- Fixed: Fed Board's rate widgets start on the Treasury par yield curve and NY Fed's on SOFR, so no two Federal Reserve sources open on the same rate.
+
 ## 0.6.0
 
 - `read_source_fx_rates` is retired: its widget went in 0.5.0, and `read_source_latest_prices` covers it.
