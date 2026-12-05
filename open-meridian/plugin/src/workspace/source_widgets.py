@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import html
 import math
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from decimal import Decimal
@@ -184,8 +185,6 @@ def about(source: Source) -> str:
 
 
 def _slug(text: str) -> str:
-    import re
-
     return re.sub(r"[^0-9a-z]+", "_", text.lower()).strip("_")
 
 
@@ -215,10 +214,15 @@ async def _held(lake: Lake, dataset: str) -> Listed:
     return held
 
 
-async def subjects(lake: Lake, text: str) -> tuple[list[Subject], list[str]]:
+#: A bare word: one token with no scheme, pair or space in it.
+_BARE = re.compile(r"[^\s/:@]+")
+
+
+async def subjects(lake: Lake, text: str, source: str = "") -> tuple[list[Subject], list[str]]:
     """The instruments a widget's parameter names, and the tokens the master
     holds none for: each in the lookup's grammar, or `scheme:value`, or
-    `scheme:value@source`."""
+    `scheme:value@source`. In a source's widget a bare word is tried first
+    as that source's own symbol, `symbol:<word>@<source>`."""
     found: list[Subject] = []
     missing: list[str] = []
     for token in (each.strip() for each in text.replace(";", ",").split(",")):
@@ -235,6 +239,13 @@ async def subjects(lake: Lake, text: str) -> tuple[list[Subject], list[str]]:
             else:
                 missing.append(token)
             continue
+        if source and _BARE.fullmatch(token):
+            read = await lake.resolve_identifier(
+                identifiers=[meridian.Identifier(scheme="symbol", value=token, source=source)]
+            )
+            if read.found:
+                found.append(Subject(token, str(read.instrument_id)))
+                continue
         held = await lake._lookup(token)
         if not held:
             missing.append(token)
@@ -341,7 +352,7 @@ async def _chosen(lake: Lake, held: Listed, kind: Kind, text: str | None) -> lis
         text = default_instruments(dataset, kind)
     if not text.strip():
         raise Empty(f"Name an instrument in this widget's parameter to read {dataset}.")
-    chosen, missing = await subjects(lake, text)
+    chosen, missing = await subjects(lake, text, held.instance)
     if not chosen:
         raise Empty(f"The deployment's master holds no instrument for {', '.join(missing)}, so {dataset} is not read.")
     return chosen[:1] if one else chosen[:50]

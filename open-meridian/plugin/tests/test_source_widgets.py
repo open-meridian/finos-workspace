@@ -183,3 +183,24 @@ def test_each_dataset_s_widget_starts_on_its_default(dataset: str, kind: str, va
 )
 def test_a_dataset_with_no_default_starts_empty_and_keeps_its_note(dataset: str, kind: str) -> None:
     assert started_on(dataset, kind) == ""
+
+
+# A bare symbol in a source's widget.
+
+
+def test_a_bare_vigix_in_tiingo_s_widget_finds_vigix_by_tiingo_s_own_symbol() -> None:
+    # The master holds VIGIX by its FIGI and by `symbol:VIGIX@tiingo`, with
+    # no ticker: a bare word is tried first as the widget's source's symbol.
+    c, sidecar = client(Sidecar(others=("tiingo:daily",)))
+    rows = json.loads(widget(c, "latest_prices/tiingo%3Adaily", "&instruments=VIGIX&raw=true").body)
+    assert [(row["instrument"], row["price"], row["currency"]) for row in rows] == [("VIGIX", 248.6, "USD")]
+    assert sidecar.identifiers[0] == ("symbol", "VIGIX", "tiingo")
+
+
+def test_a_bare_eur_in_the_ecb_s_widget_is_still_the_currency() -> None:
+    c, sidecar = client()
+    rows = json.loads(widget(c, "latest_prices/ecb%3Aecb_fx", "&instruments=EUR&raw=true").body)
+    assert {row["currency"] for row in rows} == {"USD", "GBP", "JPY"}
+    assert all(row["instrument"] == "EUR" for row in rows)
+    # Tried as the ECB's own symbol first, found as the currency after.
+    assert sidecar.identifiers[:2] == [("symbol", "EUR", "ecb"), ("iso4217", "EUR", "")]
