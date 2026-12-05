@@ -103,7 +103,7 @@ def test_the_starter_dashboard_at_each_width_reaches_only_its_own_origin() -> No
                 asked: list[str] = []
                 page.on("request", lambda r: asked.append(r.url))
                 open_dashboard(page, base)
-                assert frame_text(page, "EUR/USD"), f"no EUR/USD at {width}"
+                assert frame_text(page, "From ecb:ecb_fx"), f"no ECB widget at {width}"
                 page.wait_for_timeout(1000)
                 scroll = page.evaluate("document.documentElement.scrollWidth")
                 assert scroll <= width, f"{scroll}px wide at {width}"

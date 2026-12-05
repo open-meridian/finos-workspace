@@ -46,6 +46,7 @@ import meridian
 from meridian.v1 import sidecar_pb2
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+from . import source_widgets
 from .lake import HoldsNoRate, Lake, Rate, Refused, Source, now_ns
 
 #: The Open Meridian connection, as Workspace lists it: the deployment's
@@ -201,23 +202,32 @@ def source_connection(source: Source) -> Connection:
 
 
 def _source_widgets(source: Source) -> dict[str, dict[str, Any]]:
-    """A source's folder: its rates table and chart for each dataset it
-    prices, and its dataset ages."""
-    out: dict[str, dict[str, Any]] = {}
-    for each in source.priced:
-        out.update(_rates_widgets(source.name, each.dataset))
-    out[f"dataset_ages__{_slug(source.instance)}"] = {
-        "name": f"Dataset ages: {source.name}",
-        "description": f"Each dataset of {source.name}'s that this workspace may read: whether it is entitled, when its source was last heard and how long ago",
-        "category": source.name,
-        "subCategory": "Data",
-        "type": "html",
-        "endpoint": f"dataset_ages/{quote(source.instance, safe='')}",
-        "gridData": {"w": 20, "h": 10},
-        "source": source.name,
-        "raw": True,
-    }
-    return out
+    """A source's folder: three or four widgets, chosen by the data types its
+    datasets declare, each reading one dataset of the source by name."""
+    return source_widgets.descriptors(source)
+
+
+#: Dataset ages, across sources: one widget in the Open Meridian folder.
+AGES = {
+    "name": "Dataset ages",
+    "description": "Each dataset this workspace may read, across sources: whether it is entitled, when its source was last heard and how long ago",
+    "category": CATEGORY,
+    "subCategory": "Data",
+    "type": "html",
+    "endpoint": "dataset_ages",
+    "gridData": {"w": 40, "h": 12},
+    "source": "Open Meridian",
+    "raw": True,
+    "params": [
+        {
+            "paramName": "source",
+            "type": "text",
+            "label": "Source",
+            "description": "A source's name or instance; empty for every source",
+            "value": "",
+        }
+    ],
+}
 
 
 def _open_meridian_widgets(by_source: bool, mastered: bool) -> dict[str, dict[str, Any]]:
@@ -230,6 +240,7 @@ def _open_meridian_widgets(by_source: bool, mastered: bool) -> dict[str, dict[st
         out["instrument_lookup"] = LOOKUP
     if by_source:
         out["fx_comparison"] = COMPARISON
+        out["dataset_ages"] = AGES
     return out
 
 
@@ -261,10 +272,7 @@ def starter(connection: Connection, widgets: dict[str, dict[str, Any]]) -> list[
     if connection.source is None:
         about = APP["description"]
     else:
-        about = (
-            f"{connection.name}'s latest FX reference rates, each read from one dataset it names, "
-            "as a table and a chart, and the age of each of its datasets"
-        )
+        about = source_widgets.about(connection.source)
     return [
         {**APP, "name": connection.name, "description": about,
          "tabs": {tab: {**APP["tabs"][tab], "layout": layout}}}
@@ -447,15 +455,22 @@ async def fx_rates_chart(lake: Lake, query: dict[str, str], dataset: str = "") -
     return _html(_page(theme, caption + svg))
 
 
-async def dataset_ages(lake: Lake, query: dict[str, str], instance: str = "") -> tuple[int, str, bytes]:
+async def dataset_ages(lake: Lake, query: dict[str, str], _: str = "") -> tuple[int, str, bytes]:
+    """Each dataset this workspace may read, across sources, or only those
+    of the source the `source` parameter names."""
     theme = query.get("theme", "dark")
     try:
-        ages = await lake.sources.ages(now_ns(), instance)
+        ages = await lake.sources.ages(now_ns(), "")
     except Refused as why:
         return _declined(query, why)
+    wanted = query.get("source", "").strip().lower()
+    if wanted:
+        ages = [age for age in ages if wanted in (age.instance.lower(), age.vendor.lower()) or wanted in age.vendor.lower()]
     rows = [asdict(age) for age in ages]
     if query.get("raw") == "true":
         return _json(rows)
+    if not rows and wanted:
+        return _html(_empty(theme, f"This workspace may read no dataset of a source named {query['source'].strip()}."))
     if not rows:
         return _html(_empty(theme, "This workspace is not entitled to any dataset yet."))
     shown = [
@@ -467,8 +482,8 @@ async def dataset_ages(lake: Lake, query: dict[str, str], instance: str = "") ->
         }
         for row in rows
     ]
-    # The folder names the vendor; each row is the vendor's dataset.
     columns = [
+        ("vendor", "Source"),
         ("dataset", "Dataset"),
         ("entitled", "Entitlement"),
         ("heard_on", "Last heard"),
@@ -628,6 +643,30 @@ async def instrument_lookup(lake: Lake, query: dict[str, str], _: str = "") -> t
     return _html(_page(theme, _table(columns, rows)))
 
 
+def _source_view(key: str) -> Callable[[Lake, dict[str, str], str], Awaitable[tuple[int, str, bytes]]]:
+    """One kind of source widget: its read of the one dataset it names, as a
+    chart where it draws one and a table; a line where the dataset holds
+    nothing for what was asked."""
+
+    async def view(lake: Lake, query: dict[str, str], dataset: str = "") -> tuple[int, str, bytes]:
+        theme = query.get("theme", "dark")
+        try:
+            rows = await source_widgets.READS[key](lake, dataset, query.get("instruments"))
+        except Refused as why:
+            return _declined(query, why)
+        except source_widgets.Empty as note:
+            if query.get("raw") == "true":
+                return _json([])
+            return _html(_empty(theme, str(note)))
+        if query.get("raw") == "true":
+            return _json(source_widgets.plain(rows))
+        columns, table = source_widgets.shown(key, rows)
+        chart = source_widgets.chart_of(key, rows)
+        return _html(_page(theme, f"{chart}{_table(columns, table)}{_from(dataset)}"))
+
+    return view
+
+
 Endpoint = Callable[[Lake, dict[str, str], str], Awaitable[tuple[int, str, bytes]]]
 
 ENDPOINTS: dict[str, Endpoint] = {
@@ -636,6 +675,7 @@ ENDPOINTS: dict[str, Endpoint] = {
     "dataset_ages": dataset_ages,
     "instrument_lookup": instrument_lookup,
     "fx_comparison": fx_comparison,
+    **{key: _source_view(key) for key in source_widgets.KINDS},
 }
 
 
@@ -643,7 +683,7 @@ def _role_of(name: str, which: str) -> str:
     """The role a widget is served by: a widget reading a source by name (a
     dataset's rates, a source's dataset ages, the comparison) by signal,
     whichever folder it is in; the deployment's own by reporting."""
-    if name in ("dataset_ages", "fx_comparison") or (name.startswith("fx_rates_") and which):
+    if name in ("dataset_ages", "fx_comparison") or name in source_widgets.KINDS or (name.startswith("fx_rates_") and which):
         return BY_SOURCE
     return MASTERED
 
