@@ -436,7 +436,8 @@ async def read_dataset_ages(request: meridian.Request) -> meridian.Response:
 async def read_fx_comparison(request: meridian.Request) -> meridian.Response:
     """Each source's latest reference rate of each pair two or more sources
     quote, each read by name, beside the pair's highest, lowest, median and
-    spread in basis points: what the Open Meridian folder's comparison
+    spread between the highest and the lowest in basis points of the median,
+    each row naming its dataset: what the Open Meridian folder's comparison
     widget on the Workspace page shows."""
     try:
         compared, not_read = await widgets.read_comparison(pages.lake)
@@ -445,6 +446,7 @@ async def read_fx_comparison(request: meridian.Request) -> meridian.Response:
     columns = [
         ("pair", "Pair"),
         ("source", "Source"),
+        ("dataset", "Dataset"),
         ("rate", "Rate"),
         ("quoted", "As quoted"),
         ("business_date", "Business date"),

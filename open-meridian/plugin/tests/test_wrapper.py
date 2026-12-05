@@ -656,3 +656,32 @@ def test_the_comparison_tool_answers_what_its_widget_shows_and_signal_alone_reac
         ]
     tool = next(each for each in pages.tools if each.name == "read_fx_comparison")
     assert list(tool.roles) == ["signal"]
+
+
+def test_the_comparison_names_each_row_s_dataset_and_says_what_its_spread_is() -> None:
+    c, _ = client(Sidecar(others=THREE))
+    om = next(each for each in connections(c) if each["name"] == "Open Meridian")
+    header = re.compile(r"<th[^>]*>\s*Dataset\s*</th>")
+    page = ask(c, om, "fx_comparison").text
+    assert header.search(page) and "ecb:ecb_fx" in page and "oanda:daily" in page
+    assert "basis points of the median" in page
+    assert "basis points of the median" in widgets.COMPARISON["description"]
+    tool_page = c.get("/tools/fx-comparison", "read").text
+    assert header.search(tool_page) and "ecb:ecb_fx" in tool_page
+    tool = next(each for each in pages.tools if each.name == "read_fx_comparison")
+    assert "basis points of the median" in tool.description
+
+
+def test_two_instances_differing_only_in_punctuation_have_two_addresses() -> None:
+    def url(instance: str) -> str:
+        return widgets.source_connection(Source(instance, instance, ())).url
+
+    assert url("ecb-1") != url("ecb.1")
+    assert url("ecb") != url("ECB") and url("a-b") != url("a--b") != url("a_b")
+    assert widgets.source_connection(Source("ecb-1", "x", ())).id != widgets.source_connection(Source("ecb.1", "x", ())).id
+    assert url("ecb") == "http://ecb.source.meridian.invalid"
+    assert url("ecb-1") == "http://ecb-1.source.meridian.invalid"
+    for instance in ("ecb.1", "ECB", "a_b", "Ünï code", "x" * 90 + ".y"):
+        host = urlsplit(url(instance)).hostname or ""
+        assert host.endswith(".source.meridian.invalid"), host
+        assert all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in host.split(".")), host
