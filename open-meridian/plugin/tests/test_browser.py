@@ -220,19 +220,21 @@ def test_with_the_entitlement_withdrawn_the_rates_show_the_refusal() -> None:
 #: the series its Rates and Rate history widgets start on: no two the same.
 FED_APPS = (
     ("Board of Governors of the Federal Reserve System", "fed-board:fed_h15",
-     "symbol:Daily Treasury Par Yield Curve Rates@ustreasury"),
-    ("Federal Reserve Bank of New York", "ny-fed:nyfed_rates", "symbol:SOFR@nyfed"),
-    ("FRED", "fred:fred_cited", "symbol:EFFR@nyfed"),
+     "symbol:Daily Treasury Par Yield Curve Rates@ustreasury", "symbol:Daily Treasury Par Yield Curve Rates@ustreasury"),
+    ("Federal Reserve Bank of New York", "ny-fed:nyfed_rates", "symbol:SOFR@nyfed", "symbol:SOFR@nyfed"),
+    ("FRED", "fred:fred_public",
+     "symbol:FOMC target range upper bound@frb, symbol:FOMC target range lower bound@frb",
+     "symbol:FOMC target range upper bound@frb"),
 )
 
 
 def test_each_federal_reserve_source_s_app_opens_its_rates_on_its_own_series() -> None:
-    process, base = serve(entitled=True, others=tuple(dataset for _, dataset, _ in FED_APPS))
+    process, base = serve(entitled=True, others=tuple(dataset for _, dataset, _, _ in FED_APPS))
     shots = os.environ.get("BROWSER_SHOTS")
     try:
         with playwright.sync_playwright() as p:
             browser = p.chromium.launch()
-            for name, dataset, default in FED_APPS:
+            for name, dataset, rates, history in FED_APPS:
                 page = browser.new_page(viewport={"width": 1280, "height": 900})
                 # Each widget's read is relayed through Workspace's backend:
                 # the source's address is in the request's body.
@@ -251,7 +253,7 @@ def test_each_federal_reserve_source_s_app_opens_its_rates_on_its_own_series() -
                     if len(widgets) == 2:
                         break
                     page.wait_for_timeout(500)
-                assert widgets == {"rates": default, "rate_history": default}, (name, widgets)
+                assert widgets == {"rates": rates, "rate_history": history}, (name, widgets)
                 if shots:
                     Path(shots).mkdir(parents=True, exist_ok=True)
                     page.screenshot(path=f"{shots}/{dataset.split(':')[0]}-rates-1280.png")

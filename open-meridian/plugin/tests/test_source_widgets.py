@@ -148,8 +148,9 @@ DEV_DEFAULTS = [
     ("fed-board:daily", "price_history", "EUR/USD"),
     ("fed-board:fed_h15", "rates", "symbol:Daily Treasury Par Yield Curve Rates@ustreasury"),
     ("fed-board:fed_h15", "rate_history", "symbol:Daily Treasury Par Yield Curve Rates@ustreasury"),
-    ("fred:fred_cited", "rates", "symbol:EFFR@nyfed"),
-    ("fred:fred_cited", "rate_history", "symbol:EFFR@nyfed"),
+    ("fred:fred_public", "rates",
+     "symbol:FOMC target range upper bound@frb, symbol:FOMC target range lower bound@frb"),
+    ("fred:fred_public", "rate_history", "symbol:FOMC target range upper bound@frb"),
     ("ny-fed:nyfed_rates", "rates", "symbol:SOFR@nyfed"),
     ("ny-fed:nyfed_rates", "rate_history", "symbol:SOFR@nyfed"),
     ("us-treasury:ust_bills", "rates", "symbol:Daily Treasury Bill Rates@ustreasury"),
@@ -196,10 +197,21 @@ def test_each_dataset_s_widget_starts_on_its_default(dataset: str, kind: str, va
 @pytest.mark.parametrize(
     ("dataset", "kind"),
     [("coinbase:daily", "latest_prices"), ("kalshi:outcomes", "markets"), ("pyth:commodities", "latest_prices"),
-     ("fred:fred_public", "rates"), ("ecb:ecb_fx", "rates")],
+     ("fred:fred_cited", "rates"), ("ecb:ecb_fx", "rates")],
 )
 def test_a_dataset_with_no_default_starts_empty_and_keeps_its_note(dataset: str, kind: str) -> None:
     assert started_on(dataset, kind) == ""
+
+
+def test_a_kind_s_widget_reads_the_first_dataset_with_a_default_for_it() -> None:
+    # FRED's three rate datasets, all entitled, listed by name: the rate
+    # widgets read the one its defaults name, not the first.
+    held = tuple(
+        Listed(f"fred:{name}", "fred", "fred", True, False, "FRED", ("meridian.v1.Rate",))
+        for name in ("fred_cited", "fred_public", "fred_restricted")
+    )
+    picked = {kind.key: dataset.dataset for kind, dataset in source_widgets.pick(Source("fred", "FRED", held))}
+    assert picked == {"rates": "fred:fred_public", "rate_history": "fred:fred_public"}
 
 
 # A bare symbol in a source's widget.
