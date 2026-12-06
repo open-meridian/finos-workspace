@@ -92,8 +92,8 @@ def declared(dataset: Listed) -> frozenset[str]:
 
 def pick(source: Source) -> list[tuple[Kind, Listed]]:
     """A source's widgets: at most four, each with the first of its entitled
-    datasets that declares a type it reads (a history from bars where one
-    records them)."""
+    datasets that declares a type it reads and has instruments set for it,
+    else the first (a history from bars where one records them)."""
     held = [each for each in source.datasets if each.entitled]
     types = frozenset().union(*(declared(each) for each in held)) if held else frozenset()
     order = EVENTS if "Outcome" in types else OPTIONS if types & CHAIN.types else ORDER
@@ -104,6 +104,7 @@ def pick(source: Source) -> list[tuple[Kind, Listed]]:
         first = [each for each in held if declared(each) & kind.types]
         if kind is HISTORY:
             first = [each for each in first if "Bar" in declared(each)] or first
+        first = [each for each in first if (each.dataset, kind.key) in DEFAULTS] or first
         out.append((kind, first[0]))
         if len(out) == MOST:
             break
@@ -125,8 +126,8 @@ DEFAULTS: dict[tuple[str, str], str] = {
     ("fed-board:daily", HISTORY.key): "EUR/USD",
     ("fed-board:fed_h15", RATES.key): "symbol:Daily Treasury Par Yield Curve Rates@ustreasury",
     ("fed-board:fed_h15", RATE_HISTORY.key): "symbol:Daily Treasury Par Yield Curve Rates@ustreasury",
-    ("fred:fred_cited", RATES.key): "symbol:EFFR@nyfed",
-    ("fred:fred_cited", RATE_HISTORY.key): "symbol:EFFR@nyfed",
+    ("fred:fred_public", RATES.key): "symbol:FOMC target range upper bound@frb, symbol:FOMC target range lower bound@frb",
+    ("fred:fred_public", RATE_HISTORY.key): "symbol:FOMC target range upper bound@frb",
     ("ny-fed:nyfed_rates", RATES.key): "symbol:SOFR@nyfed",
     ("ny-fed:nyfed_rates", RATE_HISTORY.key): "symbol:SOFR@nyfed",
     ("us-treasury:ust_bills", RATES.key): "symbol:Daily Treasury Bill Rates@ustreasury",

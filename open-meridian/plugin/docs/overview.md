@@ -32,7 +32,8 @@ Each data plugin with a dataset this plugin is entitled to has its own
 folder and app, named by its aggregator where its datasets declare one, else
 by its vendor. It holds up to four widgets, chosen by the data types its
 datasets declare: latest prices, price history, rates, rate history, markets
-or an option chain, each read from one dataset of the source and naming it.
+or an option chain, each read from one dataset of the source, the first with
+instruments set for that widget, and naming it.
 Quotes and recent trades are not shown yet: a live or stream dataset keeps no
 rows for a one-off read.
 

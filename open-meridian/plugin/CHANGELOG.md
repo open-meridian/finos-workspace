@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2
+
+- Fixed: FRED's rate widgets open on the FOMC target range from its public-domain dataset, the dataset FRED records it in.
+
 ## 0.6.1
 
 - Fixed: Fed Board's rate widgets start on the Treasury par yield curve and NY Fed's on SOFR, so no two Federal Reserve sources open on the same rate.
