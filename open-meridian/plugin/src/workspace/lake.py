@@ -221,7 +221,7 @@ def _listed_of(read: ops.ListDatasetsResult) -> list[Listed]:
         out.append(
             Listed(
                 dataset=ref.dataset,
-                instance=ref.instance or ref.dataset.split(":", 1)[0],
+                instance=ref.instance_id or ref.dataset.split(":", 1)[0],
                 vendor=ref.vendor or ref.declaration.vendor,
                 entitled=allowed.get(ref.dataset, False),
                 prices=not types or PRICE in types,
@@ -473,7 +473,7 @@ class Sources(signal_role.Role):
         allowed = {each.dataset: each.allowed for each in read.entitlements}
         out = []
         for ref in read.datasets:
-            source = ref.instance or ref.dataset.split(":", 1)[0]
+            source = ref.instance_id or ref.dataset.split(":", 1)[0]
             if instance and source != instance:
                 continue
             alive = max((each.alive_at_ns for each in ref.liveness), default=0)

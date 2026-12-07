@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+- SDK 0.38.0, contract 31: runs on a core of contract 31, which refuses older plugins.
+
 ## 0.6.2
 
 - Fixed: FRED's rate widgets open on the FOMC target range from its public-domain dataset, the dataset FRED records it in.

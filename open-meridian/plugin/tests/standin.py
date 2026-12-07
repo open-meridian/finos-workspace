@@ -156,7 +156,7 @@ class Sidecar(Recorder):
                 datasets=[
                     ops.DatasetRef(
                         dataset=name,
-                        instance=DATASETS[name][0],
+                        instance_id=DATASETS[name][0],
                         vendor=DATASETS[name][1],
                         aggregator=AGGREGATORS.get(name, ""),
                         declaration=ops.DatasetDeclaration(
@@ -218,7 +218,7 @@ class Sidecar(Recorder):
                 ),
             )
         if method == "ListPrices":
-            named = list(params.sources.named) if params.HasField("sources") else []
+            named = list(params.sources.named_datasets) if params.HasField("sources") else []
             dataset = named[0] if named else DATASET
             self.asked_sources.append(named)
             if NOT_PRICED.get(dataset) == "slow":
@@ -270,7 +270,7 @@ class Sidecar(Recorder):
                 ]
             )
         if method in ("ListBars", "ListQuotes", "ListTrades", "ListRates", "ListSeries"):
-            dataset = list(params.sources.named)[0] if params.HasField("sources") else ""
+            dataset = list(params.sources.named_datasets)[0] if params.HasField("sources") else ""
             self.asked_sources.append([dataset])
             return self._venue(method, dataset, params)
         if method == "ListOutcomes":
