@@ -10,8 +10,8 @@ role it serves (SDK 0.38.0):
 - `reporting` (`Lake`), the mastered reads. The instrument lookup:
   `resolve_identifier` by an identifier and `resolve_instrument` for the
   record (the role has no text search over the master; the lookup takes an
-  identifier: a code, a pair, a FIGI, an ISIN, a ticker or an instrument's
-  ID). The latest reference rates: `resolve_identifier` for the euro's cash
+  identifier: a code, a pair, a FIGI, an ISIN, a ticker, a symbol at a
+  source the plugin reads, or an instrument's ID). The latest reference rates: `resolve_identifier` for the euro's cash
   instrument by its ISO 4217 code, then `list_prices` for its closes from
   the deployment's default sources, by its source priority, the latest in
   force, each quoted in another currency's cash instrument. These name no
@@ -289,12 +289,26 @@ class Lake(reporting.Role):
     async def _within(self, what: str, read: Awaitable[T]) -> T:
         return await _within(self.budget, what, read)
 
-    async def instrument_of(self, scheme: str, value: str) -> str:
+    async def instrument_of(self, scheme: str, value: str, source: str = "") -> str:
         """The instrument the master holds for one identifier, or ""."""
         found = await self.resolve_identifier(
-            identifiers=[meridian.Identifier(scheme=scheme, value=value)]
+            identifiers=[meridian.Identifier(scheme=scheme, value=value, source=source)]
         )
         return str(found.instrument_id) if found.found else ""
+
+    async def by_symbol(self, word: str) -> str:
+        """The instrument a source the plugin reads holds by its own symbol,
+        `symbol:<word>@<instance>`: each instance of the datasets the plugin
+        is entitled to, read side by side, the first found in name order."""
+        read = await self.list_datasets()
+        instances = sorted({each.dataset.partition(":")[0] for each in read.entitlements if each.allowed})
+        found = await asyncio.gather(*(self.instrument_of("symbol", word, instance) for instance in instances))
+        return next((each for each in found if each), "")
+
+    async def by_word(self, word: str) -> str:
+        """The instrument a word names: a ticker, or a symbol at a source the
+        plugin reads."""
+        return await self.instrument_of("ticker", word) or await self.by_symbol(word)
 
     async def code_of(self, instrument_id: str) -> str:
         """A cash instrument's ISO 4217 code, read from the master once."""
@@ -357,8 +371,8 @@ class Lake(reporting.Role):
 
     async def lookup(self, query: str) -> list[Found]:
         """The master's records for an identifier: an ISO 4217 code or a
-        pair of them (EUR/USD), a FIGI, an ISIN, an instrument's ID, or a
-        ticker."""
+        pair of them (EUR/USD), a FIGI, an ISIN, an instrument's ID, a
+        ticker, or a symbol at a source the plugin reads."""
         return await self._within("the lookup", self._lookup(query))
 
     async def _lookup(self, query: str) -> list[Found]:
@@ -369,25 +383,42 @@ class Lake(reporting.Role):
         if pair and len(asked.replace("/", "").replace(" ", "")) == 6:
             tries = [("iso4217", pair.group(1).upper()), ("iso4217", pair.group(2).upper())]
         elif re.fullmatch(r"[A-Za-z]{3}", asked):
-            tries = [("iso4217", asked.upper())]
-        elif re.fullmatch(r"(INS|LCL)-[0-9A-Z]+", asked.upper()):
-            tries = [("id", asked.upper())]
+            tries = [("code", asked.upper())]
+        elif re.fullmatch(r"(INS|LCL)-[0-9A-Za-z-]+", asked):
+            # An ID is read as typed: the master's read by ID is exact, and
+            # an ID may be a lower-case UUID.
+            tries = [("id", asked)]
         elif re.fullmatch(r"BBG[0-9A-Z]{9}", asked.upper()):
             tries = [("figi", asked.upper())]
         elif re.fullmatch(r"[A-Z]{2}[0-9A-Z]{9}[0-9]", asked.upper()):
             tries = [("isin", asked.upper())]
         else:
-            tries = [("ticker", asked.upper())]
-        # Each try reads the master twice, one read after the other (the
+            tries = [("word", asked.upper())]
+        # Each try reads the master one read after the other (the
         # identifier, then its record); a pair's two tries are read side by
         # side, so a pair waits on two rounds of reads, as one code does.
-        held = await asyncio.gather(*(self._one(scheme, value) for scheme, value in tries))
+        held = await asyncio.gather(*(self._one(kind, value) for kind, value in tries))
         found = [each for each in held if each is not None]
         return found
 
-    async def _one(self, scheme: str, value: str) -> Found | None:
-        """The master's record for one identifier, or None."""
-        instrument = value if scheme == "id" else await self.instrument_of(scheme, value)
+    async def _held(self, kind: str, value: str) -> str:
+        """The instrument one try names, or "": each scheme it may be held
+        under, in turn."""
+        if kind == "id":
+            return value
+        if kind == "code":
+            # A code first; a three-letter word the master holds no currency
+            # for may be a ticker.
+            return await self.instrument_of("iso4217", value) or await self.by_word(value)
+        if kind == "figi":
+            return await self.instrument_of("figi", value) or await self.instrument_of("share_class_figi", value)
+        if kind == "word":
+            return await self.by_word(value)
+        return await self.instrument_of(kind, value)
+
+    async def _one(self, kind: str, value: str) -> Found | None:
+        """The master's record for one try, or None."""
+        instrument = await self._held(kind, value)
         if not instrument:
             return None
         record = await self.resolve_instrument(instrument_id=instrument)
