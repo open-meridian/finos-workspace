@@ -243,7 +243,7 @@ async def _closes(
     out: list[Rate] = []
     unanswered: list[ops.Unanswered] = []
     cursor = ""
-    named = {"sources": ops.SourceChoice(named=[dataset])} if dataset else {}
+    named = {"sources": ops.SourceChoice(named_datasets=[dataset])} if dataset else {}
     while True:
         page = await reader.list_prices(
             subjects=[meridian.SubjectRef(entity_id=euro)], kinds=["close"], cursor=cursor, **named
