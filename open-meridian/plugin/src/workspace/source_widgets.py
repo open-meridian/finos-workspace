@@ -275,7 +275,7 @@ def _refs(chosen: list[Subject]) -> list[meridian.SubjectRef]:
 
 
 def _named(dataset: str) -> dict[str, Any]:
-    return {"sources": ops.SourceChoice(named=[dataset])}
+    return {"sources": ops.SourceChoice(named_datasets=[dataset])}
 
 
 def _subject_of(meta: Any) -> str:
