@@ -5,7 +5,7 @@ and records nothing. A read the lake declines is said as a refusal, with its
 reason, never shown as an empty table.
 
 The plugin holds two roles, and each read is made through the class of the
-role it serves (SDK 0.37.1):
+role it serves (SDK 0.38.0):
 
 - `reporting` (`Lake`), the mastered reads. The instrument lookup:
   `resolve_identifier` by an identifier and `resolve_instrument` for the
