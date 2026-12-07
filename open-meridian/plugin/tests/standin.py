@@ -80,6 +80,16 @@ FUND = "INS-VIGIX"
 FUND_IDS = {("figi", "BBG000BRB7Y2", ""), ("symbol", "VIGIX", "tiingo")}
 #: The listed security the master holds by its FIGI, as the dev master holds TQQQ.
 LISTED = ("INS-TQQQ", ("figi", "BBG000QBB0J3", ""))
+#: The symbol the same record holds at a source, with no ticker.
+LISTED_SYMBOL = ("symbol", "TQQQ", "alpaca")
+#: A share the master holds under an ID in the form a platform mints (a
+#: lower-case UUID), by a three-letter ticker and its share-class FIGI alone.
+SHARE = "INS-3f2b9c1e-7a4d-4e8b-9c0f-5d6a1b2c3e4f"
+#: The listed records the master answers by ID: their identifiers and descriptions.
+RECORDS = {
+    LISTED[0]: ([LISTED[1], LISTED_SYMBOL], "ProShares UltraPro QQQ"),
+    SHARE: ([("share_class_figi", "BBG001S5S399", ""), ("ticker", "IBM", "")], "International Business Machines"),
+}
 #: The rate series the master holds by their publisher's symbols, and their
 #: overnight rates in ny-fed:nyfed_rates.
 SERIES = {("symbol", "EFFR", "nyfed"): ("INS-EFFR", "3.89"), ("symbol", "SOFR", "nyfed"): ("INS-SOFR", "3.93")}
@@ -182,8 +192,10 @@ class Sidecar(Recorder):
             self.identifiers.append(asked)
             if asked in FUND_IDS:
                 return ops.ResolveIdentifierResult(found=True, instrument_id=FUND)
-            if asked == LISTED[1]:
-                return ops.ResolveIdentifierResult(found=True, instrument_id=LISTED[0])
+            for held, (ids, _) in RECORDS.items():
+                if asked in ids:
+                    # The master matches an identifier's source exactly.
+                    return ops.ResolveIdentifierResult(found=True, instrument_id=held)
             if asked in SERIES:
                 return ops.ResolveIdentifierResult(found=True, instrument_id=SERIES[asked][0])
             if params.identifiers[0].scheme == "iso4217" and code in CASH:
@@ -192,6 +204,19 @@ class Sidecar(Recorder):
                 return ops.ResolveIdentifierResult(found=True, instrument_id=EQUITY)
             return ops.ResolveIdentifierResult(found=False)
         if method == "ResolveInstrument":
+            if params.instrument_id in RECORDS:
+                # The master reads a record by its ID exactly, case and all.
+                ids, description = RECORDS[params.instrument_id]
+                return ops.ResolveInstrumentResult(
+                    found=True,
+                    instrument=ops.InstrumentRecord(
+                        instrument_id=params.instrument_id,
+                        identifiers=[ops.Identifier(scheme=k, value=v, source=src) for k, v, src in ids],
+                        asset_class=ops.ASSET_CLASS_EQUITY,
+                        currency="USD",
+                        description=description,
+                    ),
+                )
             if params.instrument_id == EQUITY:
                 return ops.ResolveInstrumentResult(
                     found=True,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- Fixed: the instrument lookup and `read_instrument` find an instrument by its ID as typed (a lower-case UUID too), a three-letter ticker that is no currency code, a FIGI held as a share-class FIGI, and a word by its symbol at a source the plugin reads, such as TQQQ.
+
 ## 0.7.0
 
 - SDK 0.38.0, contract 31: runs on a core of contract 31, which refuses older plugins.
