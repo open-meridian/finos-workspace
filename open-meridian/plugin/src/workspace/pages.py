@@ -143,8 +143,14 @@ def _headers(cache: str) -> tuple[tuple[str, str], ...]:
     )
 
 
-def _bytes(body: bytes, content_type: str, status: int = 200, cache: str = "no-store") -> meridian.Response:
-    return meridian.Response(body, status, content_type, _headers(cache))
+def _bytes(
+    body: bytes,
+    content_type: str,
+    status: int = 200,
+    cache: str = "no-store",
+    more: tuple[tuple[str, str], ...] = (),
+) -> meridian.Response:
+    return meridian.Response(body, status, content_type, (*_headers(cache), *more))
 
 
 def _said(status: int, text: str) -> meridian.Response:
@@ -183,7 +189,7 @@ class Workspace(meridian.Pages):
             answered = await api.answer(
                 self.lake, request.caller, method, path[len(api.PREFIX) :], request.body
             )
-            return _bytes(answered.body, answered.content_type, answered.status)
+            return _bytes(answered.body, answered.content_type, answered.status, more=answered.headers)
         if method not in ("GET", "HEAD"):
             return _said(405, "Only the API takes a change.")
         if path == "/config.js":
@@ -348,9 +354,9 @@ RATE_COLUMNS = [
 )
 async def read_fx_rates(request: meridian.Request) -> meridian.Response:
     """The latest reference rate of the euro in each currency, with its
-    business date and its time, from the deployment's default sources by
-    their priority: what the Open Meridian group's rates table and chart on
-    the Workspace page show."""
+    business date, its time and the dataset the lake read it from, from the
+    deployment's default sources: what the Open Meridian group's rates table
+    and chart on the Workspace page show."""
     try:
         rates = await pages.lake.rates()
     except Refused as why:

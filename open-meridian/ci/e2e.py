@@ -8,7 +8,7 @@ workspace to it. Then, as pat, through the dashboard:
 1. the euro's latest price in dollars with its time: in the ECB's app's
    Latest prices, from its own connection and naming its dataset (signal);
    and EUR/USD in the Open Meridian app at the deployment's source priority,
-   naming none (reporting);
+   each row naming the dataset the lake read it from (reporting);
 2. the Open Meridian app's dataset-ages widget is filled with the ECB's;
 3. in the Open Meridian app, the instrument lookup finds EUR/USD in the
    master, and the comparison says no pair is quoted by two sources (the
@@ -52,8 +52,11 @@ DASHBOARD = "http://meridian.localhost"
 INSTANCE = "workspace"
 PLUGIN = f"http://{INSTANCE}.plugins.meridian.localhost"
 DATASET = "ecb:ecb_fx"
-#: What the Open Meridian app's rates widgets say they read.
-PRIORITY = "The deployment's sources, by priority"
+#: How the Open Meridian app's rates widgets begin what they say they read:
+#: they go on to say by priority, or that no source priority is set.
+PRIORITY = "The deployment's sources"
+#: EUR/USD's row in the rates table: its rate, then its business date.
+RATES_ROW = r"EUR/USD\s+[0-9.]+\s+\d{4}-\d{2}-\d{2}"
 RUN = Path(sys.argv[1])
 SHOTS = RUN / "shots"
 
@@ -363,10 +366,12 @@ def checks(browser, page: Page) -> None:
 
     say(f"the latest prices widget: {until('the euro in dollars with its time', 900, eur_usd, every=15)}")
     open_workspace(page, OM_APP)
+    # The table's row, a rate then its business date: the chart beside it
+    # says the same words and draws EUR/USD too, with no dataset.
     mastered = until("the Open Meridian app's EUR/USD", 120, lambda: next(
-        (t for t in widget_texts(page, PRIORITY) if re.search(r"EUR/USD\s+[0-9.]+", t)), ""))
-    if DATASET in mastered:
-        raise SystemExit(f"e2e: the deployment's own rates named a source: {' '.join(mastered.split())[:200]}")
+        (t for t in widget_texts(page, PRIORITY) if re.search(RATES_ROW, t)), ""))
+    if DATASET not in mastered:
+        raise SystemExit(f"e2e: the deployment's own rates name no dataset: {' '.join(mastered.split())[:200]}")
     say(f"the Open Meridian app's rates: {' '.join(mastered.split())[:200]}")
     # 3. The lookup and the comparison. The dashboard draws only the widgets
     # in view, and they are the app's last, so the dashboard is scrolled to

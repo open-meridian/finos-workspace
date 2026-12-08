@@ -7,10 +7,11 @@ and subscribe to comes from the roles `pyproject.toml` declares under
 
 - It holds two roles, each one class in `src/workspace/lake.py`:
   `reporting` (`Lake`), the deployment's own view (the instrument lookup,
-  the reference rates at the deployment's source priority, naming no
-  source); and `signal` (`Sources`), the reads by source, each naming the
-  dataset it read and never blending two. Neither records anything. Each
-  widget, page, tool and setting names the role it serves.
+  the reference rates from the deployment's default sources, each naming
+  the dataset the lake read it from); and `signal` (`Sources`), the reads by
+  source, each naming the dataset it read and never blending two. Neither
+  records anything. Each widget, page, tool and setting names the role it
+  serves.
 - `src/workspace/__main__.py` runs the plugin: `meridian.run(...)`
   registers its role classes on the sidecar and serves the pages;
   `src/workspace/pages.py` declares them, each a view function and a

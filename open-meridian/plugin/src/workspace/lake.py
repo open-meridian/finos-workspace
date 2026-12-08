@@ -14,8 +14,9 @@ role it serves (SDK 0.38.0):
   source the plugin reads, or an instrument's ID). The latest reference rates: `resolve_identifier` for the euro's cash
   instrument by its ISO 4217 code, then `list_prices` for its closes from
   the deployment's default sources, by its source priority, the latest in
-  force, each quoted in another currency's cash instrument. These name no
-  source: they are the deployment's own view.
+  force, each quoted in another currency's cash instrument. The read names
+  no source: it is the deployment's own view, and each rate says the dataset
+  the lake read it from.
 - `signal` (`Sources`), the reads by source. The sources: `list_datasets`,
   each dataset this plugin may read, grouped by the data plugin that records
   it. One source's latest reference rates: `list_prices` from that dataset
@@ -122,8 +123,8 @@ class Rate:
     business_date: str
     valid_from: str
     recorded_at: str
-    #: The dataset it was read from by name; empty where it was read at the
-    #: deployment's source priority.
+    #: The dataset the lake read it from: the one named, or the one the
+    #: deployment's source priority chose.
     dataset: str = ""
 
 
@@ -262,7 +263,7 @@ async def _closes(
                     business_date=price.meta.business_date,
                     valid_from=moment(price.meta.valid_from_ns),
                     recorded_at=moment(price.meta.recorded_at_ns),
-                    dataset=dataset,
+                    dataset=price.meta.source.dataset or dataset,
                 )
             )
         cursor = page.next_cursor
@@ -368,6 +369,19 @@ class Lake(reporting.Role):
         """The latest reference rate of the euro in each currency, from the
         deployment's default sources by its source priority."""
         return await self._within("the reference rates", self._rates())
+
+    async def priority_set(self) -> bool | None:
+        """Whether the deployment has set a source priority for closing
+        prices, which the reference rates are read at; none where the lake
+        did not say."""
+        try:
+            read = await self._within("the source priority", self.list_source_priorities())
+        except Refused:
+            return None
+        return any(
+            each.data_type == PRICE and each.kind == ops.PRICE_KIND_CLOSE and each.datasets
+            for each in read.priorities
+        )
 
     async def lookup(self, query: str) -> list[Found]:
         """The master's records for an identifier: an ISO 4217 code or a

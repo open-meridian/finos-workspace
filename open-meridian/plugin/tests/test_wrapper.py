@@ -211,7 +211,7 @@ def test_the_rates_table_shows_eur_usd_with_its_time_and_source() -> None:
         "business_date": "2025-11-20",
         "valid_from": "2025-11-20T15:00:00Z",
         "recorded_at": "2025-11-20T16:00:00Z",
-        "dataset": "",
+        "dataset": DATASET,
     }
     page = widget(c, "fx_rates_table").text
     assert "<td>EUR/USD</td><td class=n>1.1225</td>" in page
@@ -284,7 +284,9 @@ def test_it_only_reads() -> None:
     for each in catalogue(c).values():
         widget(c, each["endpoint"], "&query=EUR")
     c.get("/datasets", "admin")
-    assert set(sidecar.read) <= {"ListDatasets", "ResolveIdentifier", "ResolveInstrument", "ListPrices"}
+    assert set(sidecar.read) <= {
+        "ListDatasets", "ResolveIdentifier", "ResolveInstrument", "ListPrices", "ListSourcePriorities",
+    }
 
 
 def test_the_csp_reaches_only_its_own_origin() -> None:
@@ -355,8 +357,8 @@ def test_each_read_tool_answers_what_its_widget_shows() -> None:
         assert [{**r, "rate": Decimal(r["rate"])} for r in mastered.data["rates"]] == [
             {**r, "rate": Decimal(str(r["rate"]))} for r in shown
         ]
-        # The deployment's own view names no source.
-        assert {r["dataset"] for r in shown} == {""} and len(shown) == 3
+        # Each row names the dataset the lake read it from.
+        assert {r["dataset"] for r in shown} == {DATASET} and len(shown) == 3
         ages = c.call_tool("read_dataset_ages", {"source": "ecb"}, level=level).data["datasets"]
         shown = json.loads(widget(c, "dataset_ages", "&source=ecb&raw=true").body)
         assert [a["dataset"] for a in ages] == [s["dataset"] for s in shown] == [DATASET]
@@ -466,20 +468,34 @@ def test_at_view_with_the_lake_not_answering_the_page_says_so_in_a_line(failing)
     c, _ = client(Sidecar(lake=failing), budget=0.3)
     started = time.perf_counter()
     for name in ("fx_rates_table" + ECB, "fx_rates_chart" + ECB, "fx_rates_table", "dataset_ages"):
-        answer = widget(c, name, level="read")
-        page = answer.text
-        assert answer.status == 200 and "data-refused" in page, name
-        said = re.search(r"<p class='refused' data-refused>(.*?)</p>", page).group(1)
-        assert said.startswith("Not answered: The lake "), said
-        assert "Traceback" not in page and "\n" not in said
-        raw = widget(c, name, "&raw=true", level="read")
-        assert raw.status == 503 and json.loads(raw.body)["detail"].startswith("Not answered:")
+        # The view and its rows alike: an error to ask again, never a page
+        # the front end would keep as the widget's data.
+        for view in ("", "&raw=true"):
+            answer = widget(c, name, view, level="read")
+            assert answer.status == 503 and dict(answer.headers)["retry-after"] == "1", name
+            said = json.loads(answer.body)["detail"]
+            assert said.startswith("Not answered: The lake "), said
+            assert "Traceback" not in said and "\n" not in said
     tool = c.call_tool("read_fx_rates", {"dataset": DATASET}, level="read")
     assert tool.status == 422 and tool.json["reason"] == "unavailable"
     # Each read gave up at its own time, not a minute later.
     assert time.perf_counter() - started < 10 * 0.3 * 2
     if failing == "slow":
         assert "within 0.3 s" in said
+
+
+def test_a_read_the_lake_does_not_answer_once_is_a_503_to_ask_again_then_the_table() -> None:
+    # The first read of the rates is past its time, the next is answered: a
+    # 200 page saying "Not answered" is one the front end keeps as the
+    # widget's data for its stale time; a 503 it asks again.
+    c, _ = client(Sidecar(lake="slow once"), budget=0.3)
+    first = widget(c, "fx_rates_table", level="read")
+    assert first.status == 503, first.text
+    assert dict(first.headers)["retry-after"] == "1"
+    assert first.content_type == "application/json"
+    assert json.loads(first.body)["detail"].startswith("Not answered: The lake did not answer")
+    again = widget(c, "fx_rates_table", level="read")
+    assert again.status == 200 and "<td>EUR/USD</td>" in again.text, again.text
 
 
 # The two roles: who is served what.
@@ -515,6 +531,28 @@ def test_the_reporting_rates_read_at_the_deployment_s_source_priority() -> None:
     widget(c, "fx_rates_table", roles=["reporting"])
     # The deployment's own view names no dataset: its source priority chooses.
     assert sidecar.asked_sources == [[]]
+
+
+def test_a_rate_read_at_source_priority_names_the_dataset_the_lake_read_it_from() -> None:
+    c, sidecar = client(Sidecar(others=("oanda:daily",)))
+    rows = json.loads(widget(c, "fx_rates_table", "&raw=true", roles=["reporting"]).body)
+    # The read names no dataset; each row says the one the lake answered from.
+    assert sidecar.asked_sources == [[]]
+    assert rows and {row["dataset"] for row in rows} == {DATASET}
+    page = widget(c, "fx_rates_table", roles=["reporting"]).text
+    assert "<th>Source</th>" in page and f"<td>{DATASET}</td>" in page, page
+
+
+def test_the_rates_say_when_no_source_priority_is_set() -> None:
+    none_set = "in the order the lake lists them: no source priority is set"
+    c, _ = client(Sidecar())
+    for name in ("fx_rates_table", "fx_rates_chart"):
+        said = re.search(r"<p class='muted' data-source>(.*?)</p>", widget(c, name).text).group(1)
+        assert none_set in said and "by priority" not in said, said
+    c, _ = client(Sidecar(priority=(DATASET,)))
+    for name in ("fx_rates_table", "fx_rates_chart"):
+        said = re.search(r"<p class='muted' data-source>(.*?)</p>", widget(c, name).text).group(1)
+        assert "by priority" in said and "no source priority" not in said, said
 
 
 # A connection, a folder and an app for each source, and the Open Meridian one.

@@ -17,7 +17,8 @@ a connection:
   connection at the next listing, and a newly listed one appears.
 - the Open Meridian connection: the deployment's own reads, served by
   `reporting` (the latest reference rates, read at the deployment's source
-  priority and naming no source, and the instrument lookup in the master),
+  priority, each naming the dataset the lake read it from, and the
+  instrument lookup in the master),
   and the reads across sources, served by `signal` (the comparison of each
   pair two or more sources quote). The folder a widget is in does not decide
   its role: a widget that reads a source by name is `signal`'s.
@@ -47,7 +48,7 @@ from meridian.v1 import sidecar_pb2
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from . import source_widgets
-from .lake import HoldsNoRate, Lake, Rate, Refused, Source, now_ns
+from .lake import HoldsNoRate, Lake, Rate, Refused, Source, Unanswered, now_ns
 
 #: The Open Meridian connection, as Workspace lists it: the deployment's
 #: own reads, and the reads across sources.
@@ -114,20 +115,20 @@ def _slug(text: str) -> str:
 def _rates_widgets(group: str, dataset: str) -> dict[str, dict[str, Any]]:
     """The rates table and chart reading one dataset by name, or, with none,
     the two reading at the deployment's source priority."""
-    of = f" from {dataset}" if dataset else ", from the deployment's sources by their priority"
+    of = f" from {dataset}" if dataset else ", from the deployment's default sources"
     key = f"__{_slug(dataset)}" if dataset else ""
     path = f"/{quote(dataset, safe='')}" if dataset else ""
     named = f": {dataset}" if dataset else ""
     return {
         f"fx_rates_table{key}": {
             "name": f"Latest FX reference rates{named}",
-            "description": f"The latest reference rate of the euro in each currency{of}, with its business date and its time",
+            "description": f"The latest reference rate of the euro in each currency{of}, with its business date, its time and the dataset it was read from",
             "category": group,
             "subCategory": "FX",
             "type": "html",
             "endpoint": f"fx_rates_table{path}",
             "gridData": {"w": 20, "h": 14},
-            "source": dataset or "The deployment's sources, by priority",
+            "source": dataset or "The deployment's default sources",
             "raw": True,
         },
         f"fx_rates_chart{key}": {
@@ -138,7 +139,7 @@ def _rates_widgets(group: str, dataset: str) -> dict[str, dict[str, Any]]:
             "type": "html",
             "endpoint": f"fx_rates_chart{path}",
             "gridData": {"w": 20, "h": 14},
-            "source": dataset or "The deployment's sources, by priority",
+            "source": dataset or "The deployment's default sources",
             "raw": True,
         },
     }
@@ -350,9 +351,11 @@ def _empty(theme: str, what: str) -> str:
 
 
 def _declined(query: dict[str, str], why: Refused) -> tuple[int, str, bytes]:
-    """A refusal, or the lake not answering: its words in the view, in a
-    line, and as the rows' error."""
-    if query.get("raw") == "true":
+    """A refusal: its words in the view, in a line, and as the rows' error.
+    The lake not answering is an error in the view too, a 503 the front end
+    asks again: a page saying so would be kept as the widget's data for its
+    stale time, long after the lake answers."""
+    if query.get("raw") == "true" or isinstance(why, Unanswered):
         status = 403 if type(why) is Refused else 503
         return status, "application/json", json.dumps({"detail": f"{why.said}: {why}"}).encode()
     return _html(_refused(query.get("theme", "dark"), str(why), why.said))
@@ -387,10 +390,26 @@ def _clock(moment: str, date: str = "") -> str:
     return clock if day == date else f"{day} {clock}"
 
 
+async def _read_from(lake: Lake, dataset: str) -> str:
+    """What the rates were read from, in words: the dataset named, or the
+    deployment's sources and the order the lake took them in. With no source
+    priority set, a default read takes the datasets in the order listed."""
+    if dataset:
+        return f"from {dataset}"
+    ordered = await lake.priority_set()
+    if ordered is None:
+        return "the deployment's sources"
+    if ordered:
+        return "the deployment's sources, by priority"
+    return "the deployment's sources, in the order the lake lists them: no source priority is set"
+
+
+def _said_from(read_from: str) -> str:
+    return f"<p class='muted' data-source>{html.escape(read_from[0].upper() + read_from[1:])}</p>"
+
+
 def _from(dataset: str) -> str:
-    if not dataset:
-        return "<p class='muted' data-source>The deployment's sources, by priority</p>"
-    return f"<p class='muted' data-source>From {html.escape(dataset)}</p>"
+    return _said_from(f"from {dataset}")
 
 
 async def fx_rates_table(lake: Lake, query: dict[str, str], dataset: str = "") -> tuple[int, str, bytes]:
@@ -410,10 +429,9 @@ async def fx_rates_table(lake: Lake, query: dict[str, str], dataset: str = "") -
         ("rate", "Rate"),
         ("business_date", "Business date"),
         ("time", "Time"),
+        ("dataset", "Source"),
     ]
-    if dataset:
-        columns.append(("dataset", "Source"))
-    return _html(_page(theme, _from(dataset) + _table(columns, shown)))
+    return _html(_page(theme, _said_from(await _read_from(lake, dataset)) + _table(columns, shown)))
 
 
 async def fx_rates_chart(lake: Lake, query: dict[str, str], dataset: str = "") -> tuple[int, str, bytes]:
@@ -443,7 +461,7 @@ async def fx_rates_chart(lake: Lake, query: dict[str, str], dataset: str = "") -
         )
     height = len(rates) * (row_height + gap)
     dates = sorted({rate.business_date for rate in rates})
-    read_from = f"from {dataset}" if dataset else "the deployment's sources, by priority"
+    read_from = await _read_from(lake, dataset)
     caption = (
         f"<p class='muted' data-source>Business date {html.escape(', '.join(dates))} · "
         f"{html.escape(read_from)} · log scale</p>"
