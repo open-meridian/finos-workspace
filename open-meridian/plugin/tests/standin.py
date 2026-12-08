@@ -141,7 +141,8 @@ class Sidecar(Recorder):
         #: The datasets listed besides the ECB's, each entitled.
         self.others = others
         #: How the lake fails, where it does: "slow" never answers in time,
-        #: "refused" refuses every read.
+        #: "slow once" its first read of prices alone, "refused" refuses
+        #: every read.
         self.lake = lake
         self.read: list[str] = []
         #: The datasets each ListPrices named, by name; empty for none.
@@ -156,6 +157,9 @@ class Sidecar(Recorder):
         self.read.append(cast(str, method))
         if self.master_delay and method in MASTER:
             await asyncio.sleep(self.master_delay)
+        if self.lake == "slow once" and method == "ListPrices":
+            self.lake = ""
+            await asyncio.sleep(3600)
         if self.lake == "slow" and method in ("ListDatasets", "ListPrices"):
             await asyncio.sleep(3600)
         if self.lake == "refused" and method in ("ListDatasets", "ListPrices"):

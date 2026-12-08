@@ -482,6 +482,20 @@ def test_at_view_with_the_lake_not_answering_the_page_says_so_in_a_line(failing)
         assert "within 0.3 s" in said
 
 
+def test_a_read_the_lake_does_not_answer_once_is_a_503_to_ask_again_then_the_table() -> None:
+    # The first read of the rates is past its time, the next is answered: a
+    # 200 page saying "Not answered" is one the front end keeps as the
+    # widget's data for its stale time; a 503 it asks again.
+    c, _ = client(Sidecar(lake="slow once"), budget=0.3)
+    first = widget(c, "fx_rates_table", level="read")
+    assert first.status == 503, first.text
+    assert dict(first.headers)["retry-after"] == "1"
+    assert first.content_type == "application/json"
+    assert json.loads(first.body)["detail"].startswith("Not answered: The lake did not answer")
+    again = widget(c, "fx_rates_table", level="read")
+    assert again.status == 200 and "<td>EUR/USD</td>" in again.text, again.text
+
+
 # The two roles: who is served what.
 
 
