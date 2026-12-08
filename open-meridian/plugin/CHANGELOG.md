@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- Fixed: a widget whose read the lake does not answer in time asks again and shows its rows once answered; its view kept "Not answered" for 15 minutes before.
-- The Open Meridian group's rates table names each row's dataset, in its view, its rows and `read_fx_rates`.
-- The Open Meridian group's rates say when the deployment has set no source priority: the lake then reads the datasets in the order listed.
+- Fixed: a widget whose read the lake does not answer is asked again, and shows its rows once answered; its view kept "Not answered" for 15 minutes before.
+- Changed: the Open Meridian group's rates table names each row's dataset, in its view, its rows and `read_fx_rates`.
+- Changed: the Open Meridian group's rates say when the deployment has set no source priority: the lake then reads the datasets in the order it lists them.
 
 ## 0.7.1
 

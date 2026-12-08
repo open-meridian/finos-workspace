@@ -354,9 +354,9 @@ RATE_COLUMNS = [
 )
 async def read_fx_rates(request: meridian.Request) -> meridian.Response:
     """The latest reference rate of the euro in each currency, with its
-    business date and its time, from the deployment's default sources by
-    their priority: what the Open Meridian group's rates table and chart on
-    the Workspace page show."""
+    business date, its time and the dataset the lake read it from, from the
+    deployment's default sources: what the Open Meridian group's rates table
+    and chart on the Workspace page show."""
     try:
         rates = await pages.lake.rates()
     except Refused as why:

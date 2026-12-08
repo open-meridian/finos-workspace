@@ -115,20 +115,20 @@ def _slug(text: str) -> str:
 def _rates_widgets(group: str, dataset: str) -> dict[str, dict[str, Any]]:
     """The rates table and chart reading one dataset by name, or, with none,
     the two reading at the deployment's source priority."""
-    of = f" from {dataset}" if dataset else ", from the deployment's sources by their priority"
+    of = f" from {dataset}" if dataset else ", from the deployment's default sources"
     key = f"__{_slug(dataset)}" if dataset else ""
     path = f"/{quote(dataset, safe='')}" if dataset else ""
     named = f": {dataset}" if dataset else ""
     return {
         f"fx_rates_table{key}": {
             "name": f"Latest FX reference rates{named}",
-            "description": f"The latest reference rate of the euro in each currency{of}, with its business date and its time",
+            "description": f"The latest reference rate of the euro in each currency{of}, with its business date, its time and the dataset it was read from",
             "category": group,
             "subCategory": "FX",
             "type": "html",
             "endpoint": f"fx_rates_table{path}",
             "gridData": {"w": 20, "h": 14},
-            "source": dataset or "The deployment's sources, by priority",
+            "source": dataset or "The deployment's default sources",
             "raw": True,
         },
         f"fx_rates_chart{key}": {
@@ -139,7 +139,7 @@ def _rates_widgets(group: str, dataset: str) -> dict[str, dict[str, Any]]:
             "type": "html",
             "endpoint": f"fx_rates_chart{path}",
             "gridData": {"w": 20, "h": 14},
-            "source": dataset or "The deployment's sources, by priority",
+            "source": dataset or "The deployment's default sources",
             "raw": True,
         },
     }
@@ -401,7 +401,7 @@ async def _read_from(lake: Lake, dataset: str) -> str:
         return "the deployment's sources"
     if ordered:
         return "the deployment's sources, by priority"
-    return "the deployment's sources, in the order listed: no source priority is set"
+    return "the deployment's sources, in the order the lake lists them: no source priority is set"
 
 
 def _said_from(read_from: str) -> str:

@@ -544,7 +544,7 @@ def test_a_rate_read_at_source_priority_names_the_dataset_the_lake_read_it_from(
 
 
 def test_the_rates_say_when_no_source_priority_is_set() -> None:
-    none_set = "in the order listed: no source priority is set"
+    none_set = "in the order the lake lists them: no source priority is set"
     c, _ = client(Sidecar())
     for name in ("fx_rates_table", "fx_rates_chart"):
         said = re.search(r"<p class='muted' data-source>(.*?)</p>", widget(c, name).text).group(1)
