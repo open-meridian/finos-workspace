@@ -466,14 +466,14 @@ def test_at_view_with_the_lake_not_answering_the_page_says_so_in_a_line(failing)
     c, _ = client(Sidecar(lake=failing), budget=0.3)
     started = time.perf_counter()
     for name in ("fx_rates_table" + ECB, "fx_rates_chart" + ECB, "fx_rates_table", "dataset_ages"):
-        answer = widget(c, name, level="read")
-        page = answer.text
-        assert answer.status == 200 and "data-refused" in page, name
-        said = re.search(r"<p class='refused' data-refused>(.*?)</p>", page).group(1)
-        assert said.startswith("Not answered: The lake "), said
-        assert "Traceback" not in page and "\n" not in said
-        raw = widget(c, name, "&raw=true", level="read")
-        assert raw.status == 503 and json.loads(raw.body)["detail"].startswith("Not answered:")
+        # The view and its rows alike: an error to ask again, never a page
+        # the front end would keep as the widget's data.
+        for view in ("", "&raw=true"):
+            answer = widget(c, name, view, level="read")
+            assert answer.status == 503 and dict(answer.headers)["retry-after"] == "1", name
+            said = json.loads(answer.body)["detail"]
+            assert said.startswith("Not answered: The lake "), said
+            assert "Traceback" not in said and "\n" not in said
     tool = c.call_tool("read_fx_rates", {"dataset": DATASET}, level="read")
     assert tool.status == 422 and tool.json["reason"] == "unavailable"
     # Each read gave up at its own time, not a minute later.

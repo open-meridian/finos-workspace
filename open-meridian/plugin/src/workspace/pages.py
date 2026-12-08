@@ -143,8 +143,14 @@ def _headers(cache: str) -> tuple[tuple[str, str], ...]:
     )
 
 
-def _bytes(body: bytes, content_type: str, status: int = 200, cache: str = "no-store") -> meridian.Response:
-    return meridian.Response(body, status, content_type, _headers(cache))
+def _bytes(
+    body: bytes,
+    content_type: str,
+    status: int = 200,
+    cache: str = "no-store",
+    more: tuple[tuple[str, str], ...] = (),
+) -> meridian.Response:
+    return meridian.Response(body, status, content_type, (*_headers(cache), *more))
 
 
 def _said(status: int, text: str) -> meridian.Response:
@@ -183,7 +189,7 @@ class Workspace(meridian.Pages):
             answered = await api.answer(
                 self.lake, request.caller, method, path[len(api.PREFIX) :], request.body
             )
-            return _bytes(answered.body, answered.content_type, answered.status)
+            return _bytes(answered.body, answered.content_type, answered.status, more=answered.headers)
         if method not in ("GET", "HEAD"):
             return _said(405, "Only the API takes a change.")
         if path == "/config.js":

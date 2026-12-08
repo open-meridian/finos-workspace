@@ -95,11 +95,17 @@ DISPLAY_SETTINGS = {
 ACCESS = {"user_type": "User", "sharing": "none"}
 
 
+#: When a widget request answered 503 says to ask again, in seconds: the
+#: front end's own wait before it asks again, said so that it does.
+RETRY_AFTER_SECONDS = 1
+
+
 @dataclass(frozen=True)
 class Answer:
     status: int
     content_type: str
     body: bytes
+    headers: tuple[tuple[str, str], ...] = ()
 
 
 def _json(data: Any, status: int = 200) -> Answer:
@@ -177,7 +183,8 @@ async def _source_request(lake: Lake, caller: meridian.Caller, path: str, body: 
         return _json({"detail": "A widget request names its url."}, 422)
     connection = path.split("/")[-2]
     status, content_type, data = await widgets.request(lake, caller, connection, body["url"])
-    return Answer(status, content_type, data)
+    again = (("retry-after", str(RETRY_AFTER_SECONDS)),) if status == 503 else ()
+    return Answer(status, content_type, data, again)
 
 
 async def _fixed(lake: Lake, caller: meridian.Caller, path: str, body: Any) -> Answer:

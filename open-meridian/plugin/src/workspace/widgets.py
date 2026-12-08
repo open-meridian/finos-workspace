@@ -47,7 +47,7 @@ from meridian.v1 import sidecar_pb2
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from . import source_widgets
-from .lake import HoldsNoRate, Lake, Rate, Refused, Source, now_ns
+from .lake import HoldsNoRate, Lake, Rate, Refused, Source, Unanswered, now_ns
 
 #: The Open Meridian connection, as Workspace lists it: the deployment's
 #: own reads, and the reads across sources.
@@ -350,9 +350,11 @@ def _empty(theme: str, what: str) -> str:
 
 
 def _declined(query: dict[str, str], why: Refused) -> tuple[int, str, bytes]:
-    """A refusal, or the lake not answering: its words in the view, in a
-    line, and as the rows' error."""
-    if query.get("raw") == "true":
+    """A refusal: its words in the view, in a line, and as the rows' error.
+    The lake not answering is an error in the view too, a 503 the front end
+    asks again: a page saying so would be kept as the widget's data for its
+    stale time, long after the lake answers."""
+    if query.get("raw") == "true" or isinstance(why, Unanswered):
         status = 403 if type(why) is Refused else 503
         return status, "application/json", json.dumps({"detail": f"{why.said}: {why}"}).encode()
     return _html(_refused(query.get("theme", "dark"), str(why), why.said))
