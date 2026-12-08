@@ -211,7 +211,7 @@ def test_the_rates_table_shows_eur_usd_with_its_time_and_source() -> None:
         "business_date": "2025-11-20",
         "valid_from": "2025-11-20T15:00:00Z",
         "recorded_at": "2025-11-20T16:00:00Z",
-        "dataset": "",
+        "dataset": DATASET,
     }
     page = widget(c, "fx_rates_table").text
     assert "<td>EUR/USD</td><td class=n>1.1225</td>" in page
@@ -284,7 +284,9 @@ def test_it_only_reads() -> None:
     for each in catalogue(c).values():
         widget(c, each["endpoint"], "&query=EUR")
     c.get("/datasets", "admin")
-    assert set(sidecar.read) <= {"ListDatasets", "ResolveIdentifier", "ResolveInstrument", "ListPrices"}
+    assert set(sidecar.read) <= {
+        "ListDatasets", "ResolveIdentifier", "ResolveInstrument", "ListPrices", "ListSourcePriorities",
+    }
 
 
 def test_the_csp_reaches_only_its_own_origin() -> None:
@@ -355,8 +357,8 @@ def test_each_read_tool_answers_what_its_widget_shows() -> None:
         assert [{**r, "rate": Decimal(r["rate"])} for r in mastered.data["rates"]] == [
             {**r, "rate": Decimal(str(r["rate"]))} for r in shown
         ]
-        # The deployment's own view names no source.
-        assert {r["dataset"] for r in shown} == {""} and len(shown) == 3
+        # Each row names the dataset the lake read it from.
+        assert {r["dataset"] for r in shown} == {DATASET} and len(shown) == 3
         ages = c.call_tool("read_dataset_ages", {"source": "ecb"}, level=level).data["datasets"]
         shown = json.loads(widget(c, "dataset_ages", "&source=ecb&raw=true").body)
         assert [a["dataset"] for a in ages] == [s["dataset"] for s in shown] == [DATASET]

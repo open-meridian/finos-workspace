@@ -24,7 +24,8 @@ whoever holds read or write on that role:
   the lowest in basis points of the median.
 - **reporting**, the deployment's own view, in the Open Meridian folder: the
   latest reference rates as the deployment's sources give them by their
-  priority, naming no source, and the instrument lookup in the master.
+  priority, each naming the dataset the lake read it from, and the
+  instrument lookup in the master.
 
 ## Each source's app
 

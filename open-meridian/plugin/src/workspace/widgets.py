@@ -17,7 +17,8 @@ a connection:
   connection at the next listing, and a newly listed one appears.
 - the Open Meridian connection: the deployment's own reads, served by
   `reporting` (the latest reference rates, read at the deployment's source
-  priority and naming no source, and the instrument lookup in the master),
+  priority, each naming the dataset the lake read it from, and the
+  instrument lookup in the master),
   and the reads across sources, served by `signal` (the comparison of each
   pair two or more sources quote). The folder a widget is in does not decide
   its role: a widget that reads a source by name is `signal`'s.
@@ -389,10 +390,26 @@ def _clock(moment: str, date: str = "") -> str:
     return clock if day == date else f"{day} {clock}"
 
 
+async def _read_from(lake: Lake, dataset: str) -> str:
+    """What the rates were read from, in words: the dataset named, or the
+    deployment's sources and the order the lake took them in. With no source
+    priority set, a default read takes the datasets in the order listed."""
+    if dataset:
+        return f"from {dataset}"
+    ordered = await lake.priority_set()
+    if ordered is None:
+        return "the deployment's sources"
+    if ordered:
+        return "the deployment's sources, by priority"
+    return "the deployment's sources, in the order listed: no source priority is set"
+
+
+def _said_from(read_from: str) -> str:
+    return f"<p class='muted' data-source>{html.escape(read_from[0].upper() + read_from[1:])}</p>"
+
+
 def _from(dataset: str) -> str:
-    if not dataset:
-        return "<p class='muted' data-source>The deployment's sources, by priority</p>"
-    return f"<p class='muted' data-source>From {html.escape(dataset)}</p>"
+    return _said_from(f"from {dataset}")
 
 
 async def fx_rates_table(lake: Lake, query: dict[str, str], dataset: str = "") -> tuple[int, str, bytes]:
@@ -412,10 +429,9 @@ async def fx_rates_table(lake: Lake, query: dict[str, str], dataset: str = "") -
         ("rate", "Rate"),
         ("business_date", "Business date"),
         ("time", "Time"),
+        ("dataset", "Source"),
     ]
-    if dataset:
-        columns.append(("dataset", "Source"))
-    return _html(_page(theme, _from(dataset) + _table(columns, shown)))
+    return _html(_page(theme, _said_from(await _read_from(lake, dataset)) + _table(columns, shown)))
 
 
 async def fx_rates_chart(lake: Lake, query: dict[str, str], dataset: str = "") -> tuple[int, str, bytes]:
@@ -445,7 +461,7 @@ async def fx_rates_chart(lake: Lake, query: dict[str, str], dataset: str = "") -
         )
     height = len(rates) * (row_height + gap)
     dates = sorted({rate.business_date for rate in rates})
-    read_from = f"from {dataset}" if dataset else "the deployment's sources, by priority"
+    read_from = await _read_from(lake, dataset)
     caption = (
         f"<p class='muted' data-source>Business date {html.escape(', '.join(dates))} · "
         f"{html.escape(read_from)} · log scale</p>"

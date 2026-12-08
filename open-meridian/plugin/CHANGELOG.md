@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: a widget whose read the lake does not answer in time asks again and shows its rows once answered; its view kept "Not answered" for 15 minutes before.
+- The Open Meridian group's rates table names each row's dataset, in its view, its rows and `read_fx_rates`.
+- The Open Meridian group's rates say when the deployment has set no source priority: the lake then reads the datasets in the order listed.
+
 ## 0.7.1
 
 - Fixed: the instrument lookup and `read_instrument` find an instrument by its ID as typed (a lower-case UUID too), a three-letter ticker that is no currency code, a FIGI held as a share-class FIGI, and a word by its symbol at a source the plugin reads, such as TQQQ.
