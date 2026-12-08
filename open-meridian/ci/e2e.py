@@ -55,6 +55,8 @@ DATASET = "ecb:ecb_fx"
 #: How the Open Meridian app's rates widgets begin what they say they read:
 #: they go on to say by priority, or that no source priority is set.
 PRIORITY = "The deployment's sources"
+#: EUR/USD's row in the rates table: its rate, then its business date.
+RATES_ROW = r"EUR/USD\s+[0-9.]+\s+\d{4}-\d{2}-\d{2}"
 RUN = Path(sys.argv[1])
 SHOTS = RUN / "shots"
 
@@ -364,8 +366,10 @@ def checks(browser, page: Page) -> None:
 
     say(f"the latest prices widget: {until('the euro in dollars with its time', 900, eur_usd, every=15)}")
     open_workspace(page, OM_APP)
+    # The table's row, a rate then its business date: the chart beside it
+    # says the same words and draws EUR/USD too, with no dataset.
     mastered = until("the Open Meridian app's EUR/USD", 120, lambda: next(
-        (t for t in widget_texts(page, PRIORITY) if re.search(r"EUR/USD\s+[0-9.]+", t)), ""))
+        (t for t in widget_texts(page, PRIORITY) if re.search(RATES_ROW, t)), ""))
     if DATASET not in mastered:
         raise SystemExit(f"e2e: the deployment's own rates name no dataset: {' '.join(mastered.split())[:200]}")
     say(f"the Open Meridian app's rates: {' '.join(mastered.split())[:200]}")
