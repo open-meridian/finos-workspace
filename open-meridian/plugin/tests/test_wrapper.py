@@ -531,6 +531,28 @@ def test_the_reporting_rates_read_at_the_deployment_s_source_priority() -> None:
     assert sidecar.asked_sources == [[]]
 
 
+def test_a_rate_read_at_source_priority_names_the_dataset_the_lake_read_it_from() -> None:
+    c, sidecar = client(Sidecar(others=("oanda:daily",)))
+    rows = json.loads(widget(c, "fx_rates_table", "&raw=true", roles=["reporting"]).body)
+    # The read names no dataset; each row says the one the lake answered from.
+    assert sidecar.asked_sources == [[]]
+    assert rows and {row["dataset"] for row in rows} == {DATASET}
+    page = widget(c, "fx_rates_table", roles=["reporting"]).text
+    assert "<th>Source</th>" in page and f"<td>{DATASET}</td>" in page, page
+
+
+def test_the_rates_say_when_no_source_priority_is_set() -> None:
+    none_set = "in the order listed: no source priority is set"
+    c, _ = client(Sidecar())
+    for name in ("fx_rates_table", "fx_rates_chart"):
+        said = re.search(r"<p class='muted' data-source>(.*?)</p>", widget(c, name).text).group(1)
+        assert none_set in said and "by priority" not in said, said
+    c, _ = client(Sidecar(priority=(DATASET,)))
+    for name in ("fx_rates_table", "fx_rates_chart"):
+        said = re.search(r"<p class='muted' data-source>(.*?)</p>", widget(c, name).text).group(1)
+        assert "by priority" in said and "no source priority" not in said, said
+
+
 # A connection, a folder and an app for each source, and the Open Meridian one.
 
 

@@ -127,6 +127,7 @@ class Sidecar(Recorder):
         master_delay: float = 0.0,
         others: tuple[str, ...] = (),
         lake: str = "",
+        priority: tuple[str, ...] = (),
     ) -> None:
         super().__init__("workspace")
         self.entitled = entitled
@@ -144,6 +145,9 @@ class Sidecar(Recorder):
         #: "slow once" its first read of prices alone, "refused" refuses
         #: every read.
         self.lake = lake
+        #: The deployment's source priority for closing prices: the datasets
+        #: a deployment admin set, first to last; none where none is set.
+        self.priority = priority
         self.read: list[str] = []
         #: The datasets each ListPrices named, by name; empty for none.
         self.asked_sources: list[list[str]] = []
@@ -302,6 +306,16 @@ class Sidecar(Recorder):
             dataset = list(params.sources.named_datasets)[0] if params.HasField("sources") else ""
             self.asked_sources.append([dataset])
             return self._venue(method, dataset, params)
+        if method == "ListSourcePriorities":
+            return ops.ListSourcePrioritiesResult(
+                priorities=[
+                    ops.SourcePriority(
+                        data_type="meridian.v1.Price", kind=ops.PRICE_KIND_CLOSE, datasets=list(self.priority)
+                    )
+                ]
+                if self.priority
+                else []
+            )
         if method == "ListOutcomes":
             return ops.ListOutcomesResult()
         if method == "ListExpirations":
