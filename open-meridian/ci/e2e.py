@@ -8,7 +8,9 @@ workspace to it. Then, as pat, through the dashboard:
 1. the euro's latest price in dollars with its time: in the ECB's app's
    Latest prices, from its own connection and naming its dataset (signal);
    and EUR/USD in the Open Meridian app at the deployment's source priority,
-   each row naming the dataset the lake read it from (reporting);
+   each row naming the dataset the lake read it from (reporting); the
+   plugin's area alone is kept as a screenshot, without the dashboard's
+   header, which names the person signed in (`area_shot`);
 2. the Open Meridian app's dataset-ages widget is filled with the ECB's;
 3. in the Open Meridian app, the instrument lookup finds EUR/USD in the
    master, and the comparison says no pair is quoted by two sources (the
@@ -314,6 +316,13 @@ def scroll_dashboard(page: Page) -> None:
     page.wait_for_timeout(1000)
 
 
+def area_shot(page: Page, name: str) -> None:
+    """The plugin's area alone, as a screenshot: the dashboard's header,
+    which names the person signed in, is left out."""
+    page.locator("iframe[data-plugin-frame]").screenshot(path=str(SHOTS / f"{name}.png"))
+    say(f"the plugin's area kept as shots/{name}.png")
+
+
 def rates_row(page: Page) -> str:
     """The ECB's Latest prices row of the euro in dollars, in a widget naming
     its dataset. Its time reads HH:MM:SSZ, after its own day where that is
@@ -373,6 +382,7 @@ def checks(browser, page: Page) -> None:
     if DATASET not in mastered:
         raise SystemExit(f"e2e: the deployment's own rates name no dataset: {' '.join(mastered.split())[:200]}")
     say(f"the Open Meridian app's rates: {' '.join(mastered.split())[:200]}")
+    area_shot(page, "workspace-area")
     # 3. The lookup and the comparison. The dashboard draws only the widgets
     # in view, and they are the app's last, so the dashboard is scrolled to
     # them.
