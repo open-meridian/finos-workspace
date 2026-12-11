@@ -24,9 +24,11 @@ workspace to it. Then, as pat, through the dashboard:
    the workspace entitled to it: the Treasury's bill rates in its own app,
    and the Open Meridian dashboard made a macro one as a person makes it:
    its other widgets closed, the Treasury's Rates widget added from the
-   widget library beside the FX rates; the plugin's area alone is kept as a
-   screenshot, without the dashboard's header, which names the person signed
-   in (`area_shot`); and still no request to another origin.
+   widget library beside the FX rates, and both drawn down to the foot of
+   the plugin's area; the two widgets alone are kept as a screenshot,
+   without the dashboard's header, which names the person signed in, or
+   Workspace's sidebar (`widgets_shot`); and still no request to another
+   origin.
 
 A dashboard copy reads the access records every 30 seconds, so a grant made
 at one copy is refused at another until then. The run has two copies, and
@@ -62,8 +64,9 @@ PLUGIN = f"http://{INSTANCE}.plugins.meridian.localhost"
 DATASET = "ecb:ecb_fx"
 #: The Treasury's bill rates, the macro dashboard's rates widget's dataset.
 TREASURY = "us-treasury:ust_bills"
-#: Its Rates widget, as the widget library lists it.
-TREASURY_RATES = f"Rates: {TREASURY}"
+#: Its Rates widget, as the widget library lists it: titled by the source
+#: the dataset declares.
+TREASURY_RATES = "Rates: U.S. Department of the Treasury"
 #: How the Open Meridian app's rates widgets begin what they say they read:
 #: they go on to say by priority, or that no source priority is set.
 PRIORITY = "The deployment's sources"
@@ -327,11 +330,50 @@ def scroll_dashboard(page: Page) -> None:
     page.wait_for_timeout(1000)
 
 
-def area_shot(page: Page, name: str) -> None:
-    """The plugin's area alone, as a screenshot: the dashboard's header,
-    which names the person signed in, is left out."""
-    page.locator("iframe[data-plugin-frame]").screenshot(path=str(SHOTS / f"{name}.png"))
-    say(f"the plugin's area kept as shots/{name}.png")
+def widgets_shot(page: Page, name: str) -> None:
+    """The open dashboard's widgets alone, as a screenshot: the dashboard's
+    header and Workspace's sidebar are left out."""
+    app = app_frame(page)
+    boxes = [box for each in app.locator(".react-grid-item").all() if (box := each.bounding_box())]
+    area = page.locator("iframe[data-plugin-frame]").bounding_box()
+    if not boxes or not area:
+        raise AssertionError("no widget drawn to keep")
+    left = min(box["x"] for box in boxes) - SHOT_MARGIN
+    top = max(area["y"], min(box["y"] for box in boxes) - SHOT_MARGIN)
+    right = max(box["x"] + box["width"] for box in boxes) + SHOT_MARGIN
+    bottom = min(area["y"] + area["height"], max(box["y"] + box["height"] for box in boxes) + SHOT_MARGIN)
+    page.screenshot(path=str(SHOTS / f"{name}.png"),
+                    clip={"x": left, "y": top, "width": right - left, "height": bottom - top})
+    say(f"the dashboard's widgets kept as shots/{name}.png")
+
+
+#: The room kept around the widgets in their screenshot, in pixels.
+SHOT_MARGIN = 8
+
+
+def fill_area(page: Page) -> None:
+    """Each widget of the open dashboard drawn down to the foot of the
+    plugin's area, above the dashboard's toolbar, as a person drags its
+    corner."""
+    app = app_frame(page)
+    toolbar = app.locator("[data-testid=dashboard-toolbar]").bounding_box()
+    area = page.locator("iframe[data-plugin-frame]").bounding_box()
+    if not area:
+        raise AssertionError("the plugin's area is not drawn")
+    foot = (toolbar["y"] if toolbar else area["y"] + area["height"]) - 2 * SHOT_MARGIN
+    for item in app.locator(".react-grid-item").all():
+        item.hover()
+        corner = item.locator(".react-resizable-handle-se").bounding_box()
+        if not corner:
+            continue
+        x, y = corner["x"] + corner["width"] / 2, corner["y"] + corner["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        for step in range(1, 11):
+            page.mouse.move(x, y + (foot - y) * step / 10)
+            page.wait_for_timeout(50)
+        page.mouse.up()
+        page.wait_for_timeout(800)
 
 
 def scroll_to_top(page: Page) -> None:
@@ -372,7 +414,8 @@ def macro(page: Page) -> None:
     """The Open Meridian dashboard made a macro one, as a person makes it:
     the widgets but the FX rates' table closed, then the Treasury's Rates
     widget added from the widget library, which places it beside the table;
-    the notices of the closed widgets dismissed."""
+    the notices of the closed widgets dismissed; then both drawn down to the
+    foot of the plugin's area."""
     for title in ("FX reference rates, chart", "Instrument lookup",
                   "FX reference rates compared across sources", "Dataset ages"):
         close_widget(page, title)
@@ -388,6 +431,10 @@ def macro(page: Page) -> None:
     scroll_to_top(page)
     said = until("the Treasury's bill rates beside the FX rates", 120, lambda: treasury_rates(page))
     say(f"the macro dashboard's rates: {' '.join(said.split())[:200]}")
+    fill_area(page)
+    # Each widget's view is drawn again at its new size.
+    until("the Treasury's bill rates, the widgets drawn to the foot", 60, lambda: treasury_rates(page))
+    page.wait_for_timeout(3000)
 
 
 def rates_row(page: Page) -> str:
@@ -549,7 +596,7 @@ def checks(browser, page: Page) -> None:
 
     until("the Open Meridian app's EUR/USD, the entitlement granted back", 120, back, every=5)
     macro(page)
-    area_shot(page, "workspace-area")
+    widgets_shot(page, "workspace-area")
     no_route_out()
 
 

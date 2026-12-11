@@ -46,6 +46,8 @@ DATASETS = {
     "fred:fred_cited": ("fred", "Each series' publisher, as FRED states it", ["meridian.v1.Rate"], {}),
     # A source of option series.
     "tradier:options": ("tradier", "Tradier", ["meridian.v1.ListedSeries", "meridian.v1.Statistic"], {}),
+    # A publisher's bill rates: one series, two kinds at each of three tenors.
+    "us-treasury:ust_bills": ("us-treasury", "U.S. Department of the Treasury", ["meridian.v1.Rate"], {}),
     # A source of rates alone: a curve of three tenors.
     "nyfed:rates": ("nyfed", "New York Fed", ["meridian.v1.Rate"], {}),
     # A source declaring every type a widget reads: it is shown four.
@@ -93,6 +95,15 @@ RECORDS = {
 #: The rate series the master holds by their publisher's symbols, and their
 #: overnight rates in ny-fed:nyfed_rates.
 SERIES = {("symbol", "EFFR", "nyfed"): ("INS-EFFR", "3.89"), ("symbol", "SOFR", "nyfed"): ("INS-SOFR", "3.93")}
+#: The bill rates' series, as the master holds it: by its publisher's
+#: symbol, described by the publisher's title; and its rates in
+#: us-treasury:ust_bills, by kind and tenor in weeks.
+BILLS = ("INS-UST-BILLS", ("symbol", "Daily Treasury Bill Rates", "ustreasury"), "Daily Treasury Bill Rates")
+BILL_RATES = {
+    (ops.RATE_KIND_DISCOUNT, 4): "4.18", (ops.RATE_KIND_DISCOUNT, 26): "4.02", (ops.RATE_KIND_DISCOUNT, 52): "3.85",
+    (ops.RATE_KIND_COUPON_EQUIVALENT, 4): "4.26", (ops.RATE_KIND_COUPON_EQUIVALENT, 26): "4.15",
+    (ops.RATE_KIND_COUPON_EQUIVALENT, 52): "4.01",
+}
 FUND_PRICES = {"tiingo:daily": "248.60"}
 
 #: The master's reads, which a stand-in told to can make wait.
@@ -206,6 +217,8 @@ class Sidecar(Recorder):
                     return ops.ResolveIdentifierResult(found=True, instrument_id=held)
             if asked in SERIES:
                 return ops.ResolveIdentifierResult(found=True, instrument_id=SERIES[asked][0])
+            if asked == BILLS[1]:
+                return ops.ResolveIdentifierResult(found=True, instrument_id=BILLS[0])
             if params.identifiers[0].scheme == "iso4217" and code in CASH:
                 return ops.ResolveIdentifierResult(found=True, instrument_id=CASH[code])
             if EQUITY_IDS.get(params.identifiers[0].scheme) == code:
@@ -223,6 +236,15 @@ class Sidecar(Recorder):
                         asset_class=ops.ASSET_CLASS_EQUITY,
                         currency="USD",
                         description=description,
+                    ),
+                )
+            if params.instrument_id == BILLS[0]:
+                return ops.ResolveInstrumentResult(
+                    found=True,
+                    instrument=ops.InstrumentRecord(
+                        instrument_id=BILLS[0],
+                        identifiers=[ops.Identifier(scheme=BILLS[1][0], value=BILLS[1][1], source=BILLS[1][2])],
+                        description=BILLS[2],
                     ),
                 )
             if params.instrument_id == EQUITY:
@@ -375,5 +397,11 @@ class Sidecar(Recorder):
                          tenor=ops.Tenor(count=months, unit=ops.TENOR_UNIT_MONTH))
                 for months, rate in CURVE.items()
             ] if dataset == "nyfed:rates" else []
+            if dataset == "us-treasury:ust_bills" and subject == BILLS[0]:
+                rates = [
+                    ops.Rate(meta=meta(1), kind=kind, value=ops.UnitValue(value=wire(rate)),
+                             tenor=ops.Tenor(count=weeks, unit=ops.TENOR_UNIT_WEEK))
+                    for (kind, weeks), rate in BILL_RATES.items()
+                ]
             return ops.ListRatesResult(rates=rates)
         return ops.ListSeriesResult()

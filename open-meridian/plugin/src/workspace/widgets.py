@@ -680,6 +680,11 @@ def _source_view(key: str) -> Callable[[Lake, dict[str, str], str], Awaitable[tu
             return _json(source_widgets.plain(rows))
         columns, table = source_widgets.shown(key, rows)
         chart = source_widgets.chart_of(key, rows)
+        # Rates of one series name it once, above the chart, not in a column.
+        named = source_widgets.one_series(key, rows)
+        if named:
+            columns = [each for each in columns if each[0] != "series"]
+            chart = f"<p class='muted' data-series>{html.escape(named)}</p>{chart}"
         return _html(_page(theme, f"{chart}{_table(columns, table)}{_from(dataset)}"))
 
     return view

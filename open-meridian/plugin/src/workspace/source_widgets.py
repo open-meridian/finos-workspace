@@ -160,7 +160,9 @@ def descriptors(source: Source) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for kind, dataset in pick(source):
         out[f"{kind.key}__{_slug(dataset.dataset)}"] = {
-            "name": f"{kind.title}: {dataset.dataset}",
+            # Titled by its source's name, as the lake lists it; the dataset's
+            # key is in its description.
+            "name": f"{kind.title}: {source.name}",
             "description": f"{kind.title} from {dataset.dataset}: {kind.about}",
             "category": source.name,
             "subCategory": kind.title,
@@ -246,7 +248,8 @@ async def subjects(lake: Lake, text: str, source: str = "") -> tuple[list[Subjec
                 identifiers=[meridian.Identifier(scheme=scheme, value=value, source=src)]
             )
             if read.found:
-                found.append(Subject(token, str(read.instrument_id)))
+                instrument = str(read.instrument_id)
+                found.append(Subject(await _described(lake, instrument) or value, instrument))
             else:
                 missing.append(token)
             continue
@@ -268,6 +271,12 @@ async def subjects(lake: Lake, text: str, source: str = "") -> tuple[list[Subjec
         else:
             found += [Subject(each.asked, each.instrument_id) for each in held]
     return found, missing
+
+
+async def _described(lake: Lake, instrument_id: str) -> str:
+    """How the master describes an instrument; empty where it holds none."""
+    record = await lake.resolve_instrument(instrument_id=instrument_id)
+    return record.instrument.description.strip() if record.found else ""
 
 
 def _refs(chosen: list[Subject]) -> list[meridian.SubjectRef]:
@@ -679,17 +688,32 @@ def chart_of(key: str, rows: list[dict[str, Any]]) -> str:
         bands = [[_f(row["percentiles"].get(p)) for row in rows if _f(row["value"]) is not None] for p in (marks[:1] + marks[-1:] if len(marks) > 1 else marks)]
         return line_chart(points, "Rate history", bands)
     if key == RATES.key:
-        by: dict[tuple[str, str], list[dict[str, Any]]] = {}
-        for row in rows:
-            if row["tenor"]:
-                by.setdefault((row["series"], row["kind"]), []).append(row)
-        curves = [held for held in by.values() if len(held) >= 3]
-        if not curves:
-            return ""
-        curve = sorted(curves[0], key=lambda row: row["_months"])
+        curve = _curve(rows)
         points = [(row["tenor"], v) for row in curve if (v := _f(row["value"])) is not None]
-        return line_chart(points, f"Curve: {curve[0]['series']}") if len(points) > 1 else ""
+        return line_chart(points, f"Curve: {curve[0]['series']}, {curve[0]['kind']}") if len(points) > 1 else ""
     return ""
+
+
+def _curve(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rates a Rates view draws as a curve, by tenor: the first series
+    and kind holding three tenors or more; none where none does."""
+    by: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for row in rows:
+        if row["tenor"]:
+            by.setdefault((row["series"], row["kind"]), []).append(row)
+    curves = [held for held in by.values() if len(held) >= 3]
+    return sorted(curves[0], key=lambda row: row["_months"]) if curves else []
+
+
+def one_series(key: str, rows: list[dict[str, Any]]) -> str:
+    """For a Rates view whose rows are all of one series, what names it once
+    above them: the series, and the kind its curve draws where it draws one;
+    empty otherwise, each row naming its own."""
+    if key != RATES.key or len({row["series"] for row in rows}) != 1:
+        return ""
+    curve = _curve(rows)
+    kind = f"; curve: {curve[0]['kind']}" if len(curve) > 1 and curve[0]["kind"] else ""
+    return f"{rows[0]['series']}{kind}"
 
 
 def _clock(row: dict[str, Any]) -> dict[str, Any]:
