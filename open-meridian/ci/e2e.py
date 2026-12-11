@@ -2,8 +2,8 @@
 
 As the deployment admin (`pat`, first_run.py), at the dashboard's own pages:
 grants pat View on the workspace's two roles, reporting and signal (a user
-group, an access group a role, a permission each on all accounts); licenses `ecb:ecb_fx` and
-`us-treasury:ust_bills` and entitles the workspace to each. Then, as pat, through the dashboard:
+group, an access group a role, a permission each on all accounts); licenses `ecb:ecb_fx` and entitles the
+workspace to it. Then, as pat, through the dashboard:
 
 1. the euro's latest price in dollars with its time: in the ECB's app's
    Latest prices, from its own connection and naming its dataset (signal);
@@ -13,17 +13,20 @@ group, an access group a role, a permission each on all accounts); licenses `ecb
 3. in the Open Meridian app, the instrument lookup finds EUR/USD in the
    master, and the comparison says no pair is quoted by two sources (the
    ECB is the run's one source of FX rates);
-   then the Treasury's bill rates in its own app, and the Open Meridian
-   dashboard made a macro one as a person makes it: its other widgets
-   closed, the Treasury's Rates widget added from the widget library beside
-   the FX rates; the plugin's area alone is kept as a screenshot, without the
-   dashboard's header, which names the person signed in (`area_shot`);
 4. every request the workspace's frames make is to the plugin's own origin;
 5. Workspace's own UI, framed at 375, 582 and 1280 wide, does not scroll
    sideways (screenshots kept);
 6. sam, who holds no level on the plugin, is refused its page;
 7. with the entitlement withdrawn, the Open Meridian app's rates widget
-   shows the refusal.
+   shows the refusal: the ECB's is the one dataset the workspace is entitled
+   to until then, so the refusal says it is entitled to none;
+8. the entitlement granted back, and `us-treasury:ust_bills` licensed and
+   the workspace entitled to it: the Treasury's bill rates in its own app,
+   and the Open Meridian dashboard made a macro one as a person makes it:
+   its other widgets closed, the Treasury's Rates widget added from the
+   widget library beside the FX rates; the plugin's area alone is kept as a
+   screenshot, without the dashboard's header, which names the person signed
+   in (`area_shot`); and still no request to another origin.
 
 A dashboard copy reads the access records every 30 seconds, so a grant made
 at one copy is refused at another until then. The run has two copies, and
@@ -422,7 +425,6 @@ def checks(browser, page: Page) -> None:
     sign_in(page, "person.json")
     grant_view(page)
     license_and_entitle(page, DATASET)
-    license_and_entitle(page, TREASURY)
     in_force(page)
 
     asked: list[tuple[str, str]] = []
@@ -475,28 +477,16 @@ def checks(browser, page: Page) -> None:
     ages = until("the data-age widget filled", 120, aged)
     say(f"the data-age widget: {' '.join(ages.split())[:200]}")
 
-    # The Treasury's bill rates, in its own app: reopened until they have
-    # reached the lake. Then the macro dashboard, and its screenshot.
-    def bills():
-        open_workspace(page, TREASURY_APP)
-        page.wait_for_timeout(8000)
-        return treasury_rates(page)
-
-    said = until("the Treasury's bill rates in its app", 900, bills, every=15)
-    say(f"the Treasury's app: {' '.join(said.split())[:200]}")
-    open_workspace(page, OM_APP)
-    until("the Open Meridian app's EUR/USD", 120, lambda: next(
-        (t for t in widget_texts(page, PRIORITY) if re.search(RATES_ROW, t)), ""))
-    macro(page)
-    area_shot(page, "workspace-area")
-
     # 4. No route out.
-    out = sorted({url for frame, url in asked
-                  if frame.startswith(PLUGIN) and not url.startswith((PLUGIN, "data:", "blob:"))})
-    if out:
-        raise SystemExit(f"e2e: the workspace's frames asked other origins: {out}")
-    mine = sum(1 for frame, _ in asked if frame.startswith(PLUGIN))
-    say(f"the workspace's frames made {mine} requests, every one to {PLUGIN}")
+    def no_route_out():
+        out = sorted({url for frame, url in asked
+                      if frame.startswith(PLUGIN) and not url.startswith((PLUGIN, "data:", "blob:"))})
+        if out:
+            raise SystemExit(f"e2e: the workspace's frames asked other origins: {out}")
+        mine = sum(1 for frame, _ in asked if frame.startswith(PLUGIN))
+        say(f"the workspace's frames made {mine} requests, every one to {PLUGIN}")
+
+    no_route_out()
 
     # 5. Workspace's own UI at each width, framed by the dashboard.
     for width in (375, 582, 1280):
@@ -533,6 +523,34 @@ def checks(browser, page: Page) -> None:
     said = until("the rates widget's refusal", 180, refused, every=5)
     page.screenshot(path=str(SHOTS / "refused.png"))
     say(f"withdrawn: {' '.join(said.split())[:200]}")
+
+    # 8. The macro dashboard, after the refusal: a second dataset the
+    # workspace is entitled to changes what the refusal says. The ECB's
+    # entitlement granted back, the Treasury's bill rates licensed and
+    # entitled, and read in the Treasury's own app: reopened until they have
+    # reached the lake.
+    entitle(page, allowed=True)
+    license_and_entitle(page, TREASURY)
+
+    def bills():
+        open_workspace(page, TREASURY_APP)
+        page.wait_for_timeout(8000)
+        return treasury_rates(page)
+
+    said = until("the Treasury's bill rates in its app", 900, bills, every=15)
+    say(f"the Treasury's app: {' '.join(said.split())[:200]}")
+
+    # The Open Meridian app reopened until its rates are read again, then
+    # made the macro dashboard, and its screenshot.
+    def back():
+        open_workspace(page, OM_APP)
+        page.wait_for_timeout(8000)
+        return next((t for t in widget_texts(page, PRIORITY) if re.search(RATES_ROW, t)), "")
+
+    until("the Open Meridian app's EUR/USD, the entitlement granted back", 120, back, every=5)
+    macro(page)
+    area_shot(page, "workspace-area")
+    no_route_out()
 
 
 if __name__ == "__main__":
