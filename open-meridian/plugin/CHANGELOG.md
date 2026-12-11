@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.2
 
 - Fixed: a widget whose read the lake does not answer is asked again, and shows its rows once answered; its view kept "Not answered" for 15 minutes before.
 - Changed: the Open Meridian group's rates table names each row's dataset, in its view, its rows and `read_fx_rates`.
