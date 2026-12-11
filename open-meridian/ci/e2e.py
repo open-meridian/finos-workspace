@@ -2,19 +2,22 @@
 
 As the deployment admin (`pat`, first_run.py), at the dashboard's own pages:
 grants pat View on the workspace's two roles, reporting and signal (a user
-group, an access group a role, a permission each on all accounts); licenses `ecb:ecb_fx` and entitles the
-workspace to it. Then, as pat, through the dashboard:
+group, an access group a role, a permission each on all accounts); licenses `ecb:ecb_fx` and
+`us-treasury:ust_bills` and entitles the workspace to each. Then, as pat, through the dashboard:
 
 1. the euro's latest price in dollars with its time: in the ECB's app's
    Latest prices, from its own connection and naming its dataset (signal);
    and EUR/USD in the Open Meridian app at the deployment's source priority,
-   each row naming the dataset the lake read it from (reporting); the
-   plugin's area alone is kept as a screenshot, without the dashboard's
-   header, which names the person signed in (`area_shot`);
+   each row naming the dataset the lake read it from (reporting);
 2. the Open Meridian app's dataset-ages widget is filled with the ECB's;
 3. in the Open Meridian app, the instrument lookup finds EUR/USD in the
    master, and the comparison says no pair is quoted by two sources (the
-   ECB is the run's one source);
+   ECB is the run's one source of FX rates);
+   then the Treasury's bill rates in its own app, and the Open Meridian
+   dashboard made a macro one as a person makes it: its other widgets
+   closed, the Treasury's Rates widget added from the widget library beside
+   the FX rates; the plugin's area alone is kept as a screenshot, without the
+   dashboard's header, which names the person signed in (`area_shot`);
 4. every request the workspace's frames make is to the plugin's own origin;
 5. Workspace's own UI, framed at 375, 582 and 1280 wide, does not scroll
    sideways (screenshots kept);
@@ -54,6 +57,10 @@ DASHBOARD = "http://meridian.localhost"
 INSTANCE = "workspace"
 PLUGIN = f"http://{INSTANCE}.plugins.meridian.localhost"
 DATASET = "ecb:ecb_fx"
+#: The Treasury's bill rates, the macro dashboard's rates widget's dataset.
+TREASURY = "us-treasury:ust_bills"
+#: Its Rates widget, as the widget library lists it.
+TREASURY_RATES = f"Rates: {TREASURY}"
 #: How the Open Meridian app's rates widgets begin what they say they read:
 #: they go on to say by priority, or that no source priority is set.
 PRIORITY = "The deployment's sources"
@@ -223,27 +230,27 @@ def access(page: Page, role: str, name: str) -> None:
     taken(page, "/admin/access-groups", answer, f"an access group, View on the workspace's {role}")
 
 
-def license_and_entitle(page: Page) -> None:
+def license_and_entitle(page: Page, dataset: str) -> None:
     def listed():
         page.goto(f"{DASHBOARD}/admin/data-sources")
-        return DATASET in page.content()
+        return dataset in page.content()
 
-    until(f"{DATASET} listed on Data sources", 600, listed, every=10)
+    until(f"{dataset} listed on Data sources", 600, listed, every=10)
     form = token(page, "/admin/data-sources")
     post(page, "/admin/data-sources/licence", {
-        "form_token": form, "dataset": DATASET, "kept": "1", "retention_days": "0",
+        "form_token": form, "dataset": dataset, "kept": "1", "retention_days": "0",
         "display": "1", "derived_use": "1", "note": "The workspace's CI run",
-    }, f"the licence of {DATASET}")
-    entitle(page, allowed=True)
+    }, f"the licence of {dataset}")
+    entitle(page, allowed=True, dataset=dataset)
 
 
-def entitle(page: Page, allowed: bool) -> None:
+def entitle(page: Page, allowed: bool, dataset: str = DATASET) -> None:
     form = token(page, "/admin/data-sources")
-    fields = {"form_token": form, "dataset": DATASET, "instance": INSTANCE, "note": "The workspace's CI run"}
+    fields = {"form_token": form, "dataset": dataset, "instance": INSTANCE, "note": "The workspace's CI run"}
     if allowed:
         fields["allowed"] = "1"
     post(page, "/admin/data-sources/entitlement", fields,
-         f"{'the entitlement' if allowed else 'the entitlement withdrawn'}: {INSTANCE} to {DATASET}")
+         f"{'the entitlement' if allowed else 'the entitlement withdrawn'}: {INSTANCE} to {dataset}")
 
 
 def in_force(page: Page) -> None:
@@ -266,8 +273,9 @@ def in_force(page: Page) -> None:
     until("pat's View in force at the workspace's host", 120, held, every=2)
 
 
-#: The apps the run opens: the ECB's folder, and Open Meridian's.
+#: The apps the run opens: the ECB's folder, the Treasury's, and Open Meridian's.
 ECB_APP = "European Central Bank"
+TREASURY_APP = "U.S. Department of the Treasury"
 OM_APP = "Open Meridian"
 
 
@@ -323,6 +331,62 @@ def area_shot(page: Page, name: str) -> None:
     say(f"the plugin's area kept as shots/{name}.png")
 
 
+def scroll_to_top(page: Page) -> None:
+    size = page.viewport_size or {"width": 1280, "height": 900}
+    page.mouse.move(size["width"] / 2, size["height"] / 2)
+    page.mouse.wheel(0, -5000)
+    page.wait_for_timeout(1000)
+
+
+def treasury_rates(page: Page) -> str:
+    """The Treasury's Rates widget's words, where it shows a rate and its
+    business date read from its dataset."""
+    return next((t for t in widget_texts(page, f"From {TREASURY}")
+                 if re.search(r"[0-9]\.[0-9]+\s+\d{4}-\d{2}-\d{2}", t)), "")
+
+
+def app_frame(page: Page):
+    return next(f for f in page.frames if f.url.startswith(PLUGIN) and "/app" in f.url)
+
+
+def close_widget(page: Page, title: str) -> None:
+    """A widget of the open dashboard closed by its own control, as a person
+    closes it; the dashboard draws only the widgets in view, so it is
+    scrolled to it first where it must be."""
+
+    def drawn():
+        card = app_frame(page).locator(".react-grid-item", has=app_frame(page).get_by_text(title, exact=True))
+        if card.count():
+            return card
+        scroll_dashboard(page)
+        return None
+
+    until(f"the {title} widget drawn", 60, drawn, every=1).locator("button[id^=close-widget-]").click()
+    page.wait_for_timeout(500)
+
+
+def macro(page: Page) -> None:
+    """The Open Meridian dashboard made a macro one, as a person makes it:
+    the widgets but the FX rates' table closed, then the Treasury's Rates
+    widget added from the widget library, which places it beside the table;
+    the notices of the closed widgets dismissed."""
+    for title in ("FX reference rates, chart", "Instrument lookup",
+                  "FX reference rates compared across sources", "Dataset ages"):
+        close_widget(page, title)
+    app = app_frame(page)
+    closes = app.get_by_role("button", name="Close", exact=True)
+    while closes.count():
+        closes.first.click()
+        page.wait_for_timeout(300)
+    app.locator("[data-testid=dashboard-toolbar-add-widget-button]").click()
+    app.get_by_placeholder("Search for widgets").fill(TREASURY_RATES)
+    app.get_by_text(TREASURY_RATES, exact=True).first.click(timeout=30_000)
+    app.locator("#_add-widgets-button").click()
+    scroll_to_top(page)
+    said = until("the Treasury's bill rates beside the FX rates", 120, lambda: treasury_rates(page))
+    say(f"the macro dashboard's rates: {' '.join(said.split())[:200]}")
+
+
 def rates_row(page: Page) -> str:
     """The ECB's Latest prices row of the euro in dollars, in a widget naming
     its dataset. Its time reads HH:MM:SSZ, after its own day where that is
@@ -357,7 +421,8 @@ def checks(browser, page: Page) -> None:
     """Every check, as pat and then as sam."""
     sign_in(page, "person.json")
     grant_view(page)
-    license_and_entitle(page)
+    license_and_entitle(page, DATASET)
+    license_and_entitle(page, TREASURY)
     in_force(page)
 
     asked: list[tuple[str, str]] = []
@@ -382,7 +447,6 @@ def checks(browser, page: Page) -> None:
     if DATASET not in mastered:
         raise SystemExit(f"e2e: the deployment's own rates name no dataset: {' '.join(mastered.split())[:200]}")
     say(f"the Open Meridian app's rates: {' '.join(mastered.split())[:200]}")
-    area_shot(page, "workspace-area")
     # 3. The lookup and the comparison. The dashboard draws only the widgets
     # in view, and they are the app's last, so the dashboard is scrolled to
     # them.
@@ -410,6 +474,21 @@ def checks(browser, page: Page) -> None:
 
     ages = until("the data-age widget filled", 120, aged)
     say(f"the data-age widget: {' '.join(ages.split())[:200]}")
+
+    # The Treasury's bill rates, in its own app: reopened until they have
+    # reached the lake. Then the macro dashboard, and its screenshot.
+    def bills():
+        open_workspace(page, TREASURY_APP)
+        page.wait_for_timeout(8000)
+        return treasury_rates(page)
+
+    said = until("the Treasury's bill rates in its app", 900, bills, every=15)
+    say(f"the Treasury's app: {' '.join(said.split())[:200]}")
+    open_workspace(page, OM_APP)
+    until("the Open Meridian app's EUR/USD", 120, lambda: next(
+        (t for t in widget_texts(page, PRIORITY) if re.search(RATES_ROW, t)), ""))
+    macro(page)
+    area_shot(page, "workspace-area")
 
     # 4. No route out.
     out = sorted({url for frame, url in asked
