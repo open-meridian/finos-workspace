@@ -42,6 +42,15 @@ ready "k3s's own deployments to be available" \
   deployment coredns local-path-provisioner metrics-server traefik
 ready "every API group" kubectl api-resources
 ready "an ingress class" sh -c 'kubectl get ingressclass -o name | grep -q .'
+# The deployment pulls the platform's reference data as it starts, and the
+# Treasury's plugin asks for its curves' records soon after, then hourly: a pod
+# reaches the stand-in first, so the pull is not lost to a cluster that cannot
+# yet resolve or route to host.k3d.internal.
+PROBE_IMAGE=busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+ready "a pod to reach the platform stand-in at host.k3d.internal" sh -c "
+  kubectl delete pod reach-platform --ignore-not-found --wait >/dev/null &&
+  kubectl run reach-platform --image=$PROBE_IMAGE --restart=Never --rm -i --quiet \
+    --command -- wget -q -O /dev/null -T 5 http://host.k3d.internal:8000/api/v1/reference/licence-list"
 
 # A syntactically valid identifier and code that no platform issued: nothing
 # here enrols. The platform is the stand-in on this machine, which k3d names
