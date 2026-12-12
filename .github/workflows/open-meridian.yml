@@ -8,8 +8,9 @@
 #   and Widgets screens) at 375, 582 and 1280 wide against a stand-in
 #   sidecar, its requests recorded;
 # - deployment: a deployment from the released CLI and chart on k3d, with two
-#   dashboard copies and the platform-master stand-in; plugin-ecb and this
-#   plugin uploaded and launched; then the e2e in a headless browser.
+#   dashboard copies and the platform-master stand-in; plugin-ecb,
+#   plugin-us-treasury and this plugin uploaded and launched; then the e2e in
+#   a headless browser.
 name: open-meridian
 
 on:
@@ -44,6 +45,10 @@ env:
   # plugin-ecb (public, keyless) at the commit that pins SDK 0.38.0.
   ECB_REPO: https://github.com/open-meridian/plugin-ecb.git
   ECB_REV: dceced22be3f2487a4e7f16723d69c631020e8fa
+  # plugin-us-treasury (public, keyless) at the commit that pins SDK 0.38.0:
+  # the Treasury's bill rates, the macro dashboard's rates widget.
+  US_TREASURY_REPO: https://github.com/open-meridian/plugin-us-treasury.git
+  US_TREASURY_REV: b813e58a1e00d55b6c40ed8aaebb7a0cd57ea6fb
 
 jobs:
   checks:
@@ -139,7 +144,7 @@ jobs:
         run: open-meridian/ci/deployment.sh
       - name: First run, and two people
         run: python open-meridian/ci/first_run.py "$RUN_DIR"
-      - name: plugin-ecb and the workspace, uploaded and launched by the released CLI
+      - name: plugin-ecb, plugin-us-treasury and the workspace, uploaded and launched by the released CLI
         run: open-meridian/ci/plugins.sh
       - name: The workspace, through the dashboard
         run: python open-meridian/ci/e2e.py "$RUN_DIR"
@@ -149,7 +154,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/kept"
           kubectl get pods -A -o wide >"$RUNNER_TEMP/kept/pods.txt" 2>&1 || true
           kubectl -n meridian get events --sort-by=.lastTimestamp >"$RUNNER_TEMP/kept/events.txt" 2>&1 || true
-          for c in dashboard launcher conductor instrument plugin-ecb plugin-workspace; do
+          for c in dashboard launcher conductor instrument plugin-ecb plugin-us-treasury plugin-workspace; do
             kubectl -n meridian logs "deploy/meridian-meridian-runtime-$c" --all-containers --tail=400 >"$RUNNER_TEMP/kept/$c.log" 2>&1 || true
           done
           # Each dashboard copy's own log: a request is answered by either.

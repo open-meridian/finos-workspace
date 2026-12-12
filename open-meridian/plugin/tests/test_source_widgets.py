@@ -82,7 +82,7 @@ def test_each_widget_reads_its_one_dataset_by_name_and_says_which(monkeypatch) -
     monkeypatch.setattr(source_widgets, "HOLDS_STANDING_WANTS", True)
     c, sidecar = client(Sidecar(others=("coinbase:live",)))
     described = catalogue(c)["quotes__coinbase_live"]
-    assert "coinbase:live" in described["name"] and "coinbase:live" in described["description"]
+    assert described["name"] == "Quotes: Coinbase" and "coinbase:live" in described["description"]
     sidecar.asked_sources.clear()
     page = widget(c, "quotes/coinbase%3Alive", "&instruments=EUR").text
     assert sidecar.asked_sources == [["coinbase:live"]]
@@ -95,6 +95,34 @@ def test_the_rates_widget_draws_a_curve_where_one_series_holds_several_tenors() 
     c, _ = client(Sidecar(others=("nyfed:rates",)))
     page = widget(c, "rates/nyfed%3Arates", "&instruments=EUR").text
     assert "<svg" in page and "Curve" in page and ">120M<" in page
+
+
+def test_a_rates_widget_is_titled_by_its_source_and_names_its_series_as_the_master_describes_it() -> None:
+    """The Treasury's Rates widget read "Rates: us-treasury:ust_bills" and
+    each row's series "symbol:Daily Treasury Bill Rates@ustreasury", cut off
+    in its panel. It is titled by the source the dataset declares, and names
+    a series asked by an identifier as the master describes it: once, where
+    every row is of that one series, with no column repeating it."""
+    c, _ = client(Sidecar(others=("us-treasury:ust_bills",)))
+    described = catalogue(c)["rates__us_treasury_ust_bills"]
+    assert described["name"] == "Rates: U.S. Department of the Treasury"
+    assert "us-treasury:ust_bills" in described["description"] and described["source"] == "us-treasury:ust_bills"
+    bills = "/" + quote("us-treasury:ust_bills", safe="")
+    rows = json.loads(widget(c, "rates" + bills, "&raw=true").body)
+    assert {row["series"] for row in rows} == {"Daily Treasury Bill Rates"}
+    assert [(row["kind"], row["tenor"]) for row in rows][:3] == [
+        ("coupon equivalent", "4W"), ("coupon equivalent", "26W"), ("coupon equivalent", "52W")]
+    page = html.unescape(widget(c, "rates" + bills).text)
+    assert "symbol:" not in page and "@ustreasury" not in page
+    assert "<th>Series</th>" not in page and "<td>Daily Treasury Bill Rates</td>" not in page
+    assert "<svg" in page and "Daily Treasury Bill Rates; curve: coupon equivalent" in page
+    # Several series: each row names its own, a series the master describes
+    # not by the identifier's value.
+    c, _ = client(Sidecar(others=("ny-fed:nyfed_rates",)))
+    asked = quote("symbol:SOFR@nyfed, symbol:EFFR@nyfed")
+    rows = json.loads(widget(c, "rates/ny-fed%3Anyfed_rates", f"&instruments={asked}&raw=true").body)
+    assert sorted(row["series"] for row in rows) == ["EFFR", "SOFR"]
+    assert "<th>Series</th>" in widget(c, "rates/ny-fed%3Anyfed_rates", f"&instruments={asked}").text
 
 
 def test_the_price_history_reads_bars_where_the_dataset_records_them() -> None:

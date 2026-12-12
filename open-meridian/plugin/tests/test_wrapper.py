@@ -432,7 +432,8 @@ def test_each_source_widget_reads_its_one_dataset_by_name_and_says_which() -> No
     # Every price a source's widget read named its one dataset.
     assert sidecar.asked_sources and all(len(named) == 1 for named in sidecar.asked_sources)
     described = catalogue(c)["latest_prices__oanda_daily"]
-    assert "oanda:daily" in described["name"] and described["source"] == "oanda:daily"
+    assert described["name"] == "Latest prices: OANDA" and described["source"] == "oanda:daily"
+    assert "oanda:daily" in described["description"]
 
 
 def test_the_dataset_ages_widget_filters_to_one_source() -> None:

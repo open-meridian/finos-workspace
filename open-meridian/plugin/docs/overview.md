@@ -34,14 +34,16 @@ folder and app, named by its aggregator where its datasets declare one, else
 by its vendor. It holds up to four widgets, chosen by the data types its
 datasets declare: latest prices, price history, rates, rate history, markets
 or an option chain, each read from one dataset of the source, the first with
-instruments set for that widget, and naming it.
+instruments set for that widget. Each is titled by its kind and the source's
+name, and names its dataset below its rows.
 Quotes and recent trades are not shown yet: a live or stream dataset keeps no
 rows for a one-off read.
 
 A widget takes its instruments as a parameter, starting on those set for its
 dataset where there are any. A bare word is tried first as a symbol at the
 dataset's instance, `symbol:<word>@<instance>`, then as a currency or a
-ticker. A dataset that holds nothing for them says so in a line.
+ticker. An instrument asked by an identifier is shown as the master
+describes it. A dataset that holds nothing for them says so in a line.
 
 ## What it reads
 

@@ -8,19 +8,27 @@ workspace to it. Then, as pat, through the dashboard:
 1. the euro's latest price in dollars with its time: in the ECB's app's
    Latest prices, from its own connection and naming its dataset (signal);
    and EUR/USD in the Open Meridian app at the deployment's source priority,
-   each row naming the dataset the lake read it from (reporting); the
-   plugin's area alone is kept as a screenshot, without the dashboard's
-   header, which names the person signed in (`area_shot`);
+   each row naming the dataset the lake read it from (reporting);
 2. the Open Meridian app's dataset-ages widget is filled with the ECB's;
 3. in the Open Meridian app, the instrument lookup finds EUR/USD in the
    master, and the comparison says no pair is quoted by two sources (the
-   ECB is the run's one source);
+   ECB is the run's one source of FX rates);
 4. every request the workspace's frames make is to the plugin's own origin;
 5. Workspace's own UI, framed at 375, 582 and 1280 wide, does not scroll
    sideways (screenshots kept);
 6. sam, who holds no level on the plugin, is refused its page;
 7. with the entitlement withdrawn, the Open Meridian app's rates widget
-   shows the refusal.
+   shows the refusal: the ECB's is the one dataset the workspace is entitled
+   to until then, so the refusal says it is entitled to none;
+8. the entitlement granted back, and `us-treasury:ust_bills` licensed and
+   the workspace entitled to it: the Treasury's bill rates in its own app,
+   and the Open Meridian dashboard made a macro one as a person makes it:
+   its other widgets closed, the Treasury's Rates widget added from the
+   widget library beside the FX rates, and both drawn down to the foot of
+   the plugin's area; the two widgets alone are kept as a screenshot,
+   without the dashboard's header, which names the person signed in, or
+   Workspace's sidebar (`widgets_shot`); and still no request to another
+   origin.
 
 A dashboard copy reads the access records every 30 seconds, so a grant made
 at one copy is refused at another until then. The run has two copies, and
@@ -54,6 +62,11 @@ DASHBOARD = "http://meridian.localhost"
 INSTANCE = "workspace"
 PLUGIN = f"http://{INSTANCE}.plugins.meridian.localhost"
 DATASET = "ecb:ecb_fx"
+#: The Treasury's bill rates, the macro dashboard's rates widget's dataset.
+TREASURY = "us-treasury:ust_bills"
+#: Its Rates widget, as the widget library lists it: titled by the source
+#: the dataset declares.
+TREASURY_RATES = "Rates: U.S. Department of the Treasury"
 #: How the Open Meridian app's rates widgets begin what they say they read:
 #: they go on to say by priority, or that no source priority is set.
 PRIORITY = "The deployment's sources"
@@ -223,27 +236,27 @@ def access(page: Page, role: str, name: str) -> None:
     taken(page, "/admin/access-groups", answer, f"an access group, View on the workspace's {role}")
 
 
-def license_and_entitle(page: Page) -> None:
+def license_and_entitle(page: Page, dataset: str) -> None:
     def listed():
         page.goto(f"{DASHBOARD}/admin/data-sources")
-        return DATASET in page.content()
+        return dataset in page.content()
 
-    until(f"{DATASET} listed on Data sources", 600, listed, every=10)
+    until(f"{dataset} listed on Data sources", 600, listed, every=10)
     form = token(page, "/admin/data-sources")
     post(page, "/admin/data-sources/licence", {
-        "form_token": form, "dataset": DATASET, "kept": "1", "retention_days": "0",
+        "form_token": form, "dataset": dataset, "kept": "1", "retention_days": "0",
         "display": "1", "derived_use": "1", "note": "The workspace's CI run",
-    }, f"the licence of {DATASET}")
-    entitle(page, allowed=True)
+    }, f"the licence of {dataset}")
+    entitle(page, allowed=True, dataset=dataset)
 
 
-def entitle(page: Page, allowed: bool) -> None:
+def entitle(page: Page, allowed: bool, dataset: str = DATASET) -> None:
     form = token(page, "/admin/data-sources")
-    fields = {"form_token": form, "dataset": DATASET, "instance": INSTANCE, "note": "The workspace's CI run"}
+    fields = {"form_token": form, "dataset": dataset, "instance": INSTANCE, "note": "The workspace's CI run"}
     if allowed:
         fields["allowed"] = "1"
     post(page, "/admin/data-sources/entitlement", fields,
-         f"{'the entitlement' if allowed else 'the entitlement withdrawn'}: {INSTANCE} to {DATASET}")
+         f"{'the entitlement' if allowed else 'the entitlement withdrawn'}: {INSTANCE} to {dataset}")
 
 
 def in_force(page: Page) -> None:
@@ -266,8 +279,9 @@ def in_force(page: Page) -> None:
     until("pat's View in force at the workspace's host", 120, held, every=2)
 
 
-#: The apps the run opens: the ECB's folder, and Open Meridian's.
+#: The apps the run opens: the ECB's folder, the Treasury's, and Open Meridian's.
 ECB_APP = "European Central Bank"
+TREASURY_APP = "U.S. Department of the Treasury"
 OM_APP = "Open Meridian"
 
 
@@ -316,11 +330,111 @@ def scroll_dashboard(page: Page) -> None:
     page.wait_for_timeout(1000)
 
 
-def area_shot(page: Page, name: str) -> None:
-    """The plugin's area alone, as a screenshot: the dashboard's header,
-    which names the person signed in, is left out."""
-    page.locator("iframe[data-plugin-frame]").screenshot(path=str(SHOTS / f"{name}.png"))
-    say(f"the plugin's area kept as shots/{name}.png")
+def widgets_shot(page: Page, name: str) -> None:
+    """The open dashboard's widgets alone, as a screenshot: the dashboard's
+    header and Workspace's sidebar are left out."""
+    app = app_frame(page)
+    boxes = [box for each in app.locator(".react-grid-item").all() if (box := each.bounding_box())]
+    area = page.locator("iframe[data-plugin-frame]").bounding_box()
+    if not boxes or not area:
+        raise AssertionError("no widget drawn to keep")
+    left = min(box["x"] for box in boxes) - SHOT_MARGIN
+    top = max(area["y"], min(box["y"] for box in boxes) - SHOT_MARGIN)
+    right = max(box["x"] + box["width"] for box in boxes) + SHOT_MARGIN
+    bottom = min(area["y"] + area["height"], max(box["y"] + box["height"] for box in boxes) + SHOT_MARGIN)
+    page.screenshot(path=str(SHOTS / f"{name}.png"),
+                    clip={"x": left, "y": top, "width": right - left, "height": bottom - top})
+    say(f"the dashboard's widgets kept as shots/{name}.png")
+
+
+#: The room kept around the widgets in their screenshot, in pixels.
+SHOT_MARGIN = 8
+
+
+def fill_area(page: Page) -> None:
+    """Each widget of the open dashboard drawn down to the foot of the
+    plugin's area, above the dashboard's toolbar, as a person drags its
+    corner."""
+    app = app_frame(page)
+    toolbar = app.locator("[data-testid=dashboard-toolbar]").bounding_box()
+    area = page.locator("iframe[data-plugin-frame]").bounding_box()
+    if not area:
+        raise AssertionError("the plugin's area is not drawn")
+    foot = (toolbar["y"] if toolbar else area["y"] + area["height"]) - 2 * SHOT_MARGIN
+    for item in app.locator(".react-grid-item").all():
+        item.hover()
+        corner = item.locator(".react-resizable-handle-se").bounding_box()
+        if not corner:
+            continue
+        x, y = corner["x"] + corner["width"] / 2, corner["y"] + corner["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        for step in range(1, 11):
+            page.mouse.move(x, y + (foot - y) * step / 10)
+            page.wait_for_timeout(50)
+        page.mouse.up()
+        page.wait_for_timeout(800)
+
+
+def scroll_to_top(page: Page) -> None:
+    size = page.viewport_size or {"width": 1280, "height": 900}
+    page.mouse.move(size["width"] / 2, size["height"] / 2)
+    page.mouse.wheel(0, -5000)
+    page.wait_for_timeout(1000)
+
+
+def treasury_rates(page: Page) -> str:
+    """The Treasury's Rates widget's words, where it shows a rate and its
+    business date read from its dataset."""
+    return next((t for t in widget_texts(page, f"From {TREASURY}")
+                 if re.search(r"[0-9]\.[0-9]+\s+\d{4}-\d{2}-\d{2}", t)), "")
+
+
+def app_frame(page: Page):
+    return next(f for f in page.frames if f.url.startswith(PLUGIN) and "/app" in f.url)
+
+
+def close_widget(page: Page, title: str) -> None:
+    """A widget of the open dashboard closed by its own control, as a person
+    closes it; the dashboard draws only the widgets in view, so it is
+    scrolled to it first where it must be."""
+
+    def drawn():
+        card = app_frame(page).locator(".react-grid-item", has=app_frame(page).get_by_text(title, exact=True))
+        if card.count():
+            return card
+        scroll_dashboard(page)
+        return None
+
+    until(f"the {title} widget drawn", 60, drawn, every=1).locator("button[id^=close-widget-]").click()
+    page.wait_for_timeout(500)
+
+
+def macro(page: Page) -> None:
+    """The Open Meridian dashboard made a macro one, as a person makes it:
+    the widgets but the FX rates' table closed, then the Treasury's Rates
+    widget added from the widget library, which places it beside the table;
+    the notices of the closed widgets dismissed; then both drawn down to the
+    foot of the plugin's area."""
+    for title in ("FX reference rates, chart", "Instrument lookup",
+                  "FX reference rates compared across sources", "Dataset ages"):
+        close_widget(page, title)
+    app = app_frame(page)
+    closes = app.get_by_role("button", name="Close", exact=True)
+    while closes.count():
+        closes.first.click()
+        page.wait_for_timeout(300)
+    app.locator("[data-testid=dashboard-toolbar-add-widget-button]").click()
+    app.get_by_placeholder("Search for widgets").fill(TREASURY_RATES)
+    app.get_by_text(TREASURY_RATES, exact=True).first.click(timeout=30_000)
+    app.locator("#_add-widgets-button").click()
+    scroll_to_top(page)
+    said = until("the Treasury's bill rates beside the FX rates", 120, lambda: treasury_rates(page))
+    say(f"the macro dashboard's rates: {' '.join(said.split())[:200]}")
+    fill_area(page)
+    # Each widget's view is drawn again at its new size.
+    until("the Treasury's bill rates, the widgets drawn to the foot", 60, lambda: treasury_rates(page))
+    page.wait_for_timeout(3000)
 
 
 def rates_row(page: Page) -> str:
@@ -357,7 +471,7 @@ def checks(browser, page: Page) -> None:
     """Every check, as pat and then as sam."""
     sign_in(page, "person.json")
     grant_view(page)
-    license_and_entitle(page)
+    license_and_entitle(page, DATASET)
     in_force(page)
 
     asked: list[tuple[str, str]] = []
@@ -382,7 +496,6 @@ def checks(browser, page: Page) -> None:
     if DATASET not in mastered:
         raise SystemExit(f"e2e: the deployment's own rates name no dataset: {' '.join(mastered.split())[:200]}")
     say(f"the Open Meridian app's rates: {' '.join(mastered.split())[:200]}")
-    area_shot(page, "workspace-area")
     # 3. The lookup and the comparison. The dashboard draws only the widgets
     # in view, and they are the app's last, so the dashboard is scrolled to
     # them.
@@ -412,12 +525,15 @@ def checks(browser, page: Page) -> None:
     say(f"the data-age widget: {' '.join(ages.split())[:200]}")
 
     # 4. No route out.
-    out = sorted({url for frame, url in asked
-                  if frame.startswith(PLUGIN) and not url.startswith((PLUGIN, "data:", "blob:"))})
-    if out:
-        raise SystemExit(f"e2e: the workspace's frames asked other origins: {out}")
-    mine = sum(1 for frame, _ in asked if frame.startswith(PLUGIN))
-    say(f"the workspace's frames made {mine} requests, every one to {PLUGIN}")
+    def no_route_out():
+        out = sorted({url for frame, url in asked
+                      if frame.startswith(PLUGIN) and not url.startswith((PLUGIN, "data:", "blob:"))})
+        if out:
+            raise SystemExit(f"e2e: the workspace's frames asked other origins: {out}")
+        mine = sum(1 for frame, _ in asked if frame.startswith(PLUGIN))
+        say(f"the workspace's frames made {mine} requests, every one to {PLUGIN}")
+
+    no_route_out()
 
     # 5. Workspace's own UI at each width, framed by the dashboard.
     for width in (375, 582, 1280):
@@ -454,6 +570,34 @@ def checks(browser, page: Page) -> None:
     said = until("the rates widget's refusal", 180, refused, every=5)
     page.screenshot(path=str(SHOTS / "refused.png"))
     say(f"withdrawn: {' '.join(said.split())[:200]}")
+
+    # 8. The macro dashboard, after the refusal: a second dataset the
+    # workspace is entitled to changes what the refusal says. The ECB's
+    # entitlement granted back, the Treasury's bill rates licensed and
+    # entitled, and read in the Treasury's own app: reopened until they have
+    # reached the lake.
+    entitle(page, allowed=True)
+    license_and_entitle(page, TREASURY)
+
+    def bills():
+        open_workspace(page, TREASURY_APP)
+        page.wait_for_timeout(8000)
+        return treasury_rates(page)
+
+    said = until("the Treasury's bill rates in its app", 900, bills, every=15)
+    say(f"the Treasury's app: {' '.join(said.split())[:200]}")
+
+    # The Open Meridian app reopened until its rates are read again, then
+    # made the macro dashboard, and its screenshot.
+    def back():
+        open_workspace(page, OM_APP)
+        page.wait_for_timeout(8000)
+        return next((t for t in widget_texts(page, PRIORITY) if re.search(RATES_ROW, t)), "")
+
+    until("the Open Meridian app's EUR/USD, the entitlement granted back", 120, back, every=5)
+    macro(page)
+    widgets_shot(page, "workspace-area")
+    no_route_out()
 
 
 if __name__ == "__main__":
