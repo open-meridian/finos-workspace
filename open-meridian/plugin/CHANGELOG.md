@@ -4,7 +4,7 @@
 
 - Changed: a source's widgets are titled by its name, such as "Rates: U.S. Department of the Treasury"; the dataset each reads is in its description and below its rows.
 - Changed: an instrument a widget's parameter names by an identifier, such as a series by its publisher's symbol, is shown as the deployment's master describes it.
-- Changed: a Rates widget whose rows are all of one series names it once, above the chart, with the kind its curve draws, instead of in a column.
+- Changed: a Rates widget whose rows are all of one series names it once, above its rows, with the kind its curve draws, not in a column.
 
 ## 0.7.2
 
